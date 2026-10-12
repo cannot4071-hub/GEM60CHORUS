@@ -1,0 +1,81 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # VST2 is built only if YOU placed your own VST2 SDK at third_party/vst2sdk
+      # (needs pluginterfaces/vst2.x/aeffect.h). Use a PRIVATE repo if you do.
+      - name: Detect VST2 SDK
+        shell: pwsh
+        run: |
+          $sdk = "third_party/vst2sdk/pluginterfaces/vst2.x/aeffect.h"
+          if (Test-Path $sdk) {
+            $p = (Resolve-Path "third_party/vst2sdk").Path -replace '\\','/'
+            "VST2_ARGS=-DBBD60_BUILD_VST2=ON -DBBD60_VST2_SDK_PATH=$p" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            "HAVE_VST2=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            Write-Host "VST2 SDK found: building VST2 too"
+          } else {
+            Write-Host "No VST2 SDK: building VST3 only"
+          }
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ($env:VST2_ARGS) { $extra = $env:VST2_ARGS -split ' ' }
+          cmake -B build -G "Visual Studio 17 2022" -A x64 @extra
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage installer payload
+        shell: pwsh
+        run: |
+          $a = "build/GEM60Chorus_artefacts/Release"
+          New-Item -ItemType Directory -Force installer/payload/vst3 | Out-Null
+          Copy-Item "$a/VST3/GEM 60 Chorus.vst3" installer/payload/vst3/ -Recurse
+          if ($env:HAVE_VST2) {
+            New-Item -ItemType Directory -Force installer/payload/vst2 | Out-Null
+            Copy-Item "$a/VST/GEM 60 Chorus.dll" installer/payload/vst2/
+          }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if ($env:HAVE_VST2) { & $iscc /DHAVE_VST2 installer\GEM60Chorus.iss }
+          else                { & $iscc installer\GEM60Chorus.iss }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEM60Chorus-Windows-Installer
+          path: installer/Output/GEM60Chorus_Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEM60Chorus-Windows-Raw
+          path: installer/payload/**
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype6-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libgl1-mesa-dev libfontconfig1-dev
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEM60Chorus-Linux-VST3
+          path: build/GEM60Chorus_artefacts/Release/VST3/**

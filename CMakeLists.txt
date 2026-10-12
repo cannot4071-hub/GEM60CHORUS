@@ -1,0 +1,64 @@
+cmake_minimum_required(VERSION 3.22)
+project(GEM60Chorus VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Static MSVC runtime: no vcruntime install needed inside the Wine prefix
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# ---- Options ---------------------------------------------------------------
+# VST2 needs the legacy Steinberg VST2 SDK. Steinberg stopped distributing it
+# and it cannot be redistributed, so it is NOT included here. If you hold a
+# valid VST2 licence/SDK copy, point JUNO_VST2_SDK_PATH at it.
+option(BBD60_BUILD_VST2 "Also build a VST2 (needs your own VST2 SDK)" OFF)
+set(BBD60_VST2_SDK_PATH "" CACHE PATH "Folder containing the VST2 SDK (pluginterfaces/vst2.x)")
+
+# ---- JUCE ------------------------------------------------------------------
+# JUCE 7.x is pinned on purpose: it is the line that still has a VST2 wrapper.
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 7.0.12
+    GIT_SHALLOW ON)
+FetchContent_MakeAvailable(JUCE)
+
+set(BBD60_FORMATS VST3 Standalone)
+if(BBD60_BUILD_VST2)
+    if(NOT BBD60_VST2_SDK_PATH)
+        message(FATAL_ERROR "BBD60_BUILD_VST2=ON requires BBD60_VST2_SDK_PATH")
+    endif()
+    juce_set_vst2_sdk_path(${BBD60_VST2_SDK_PATH})
+    list(APPEND BBD60_FORMATS VST)
+endif()
+
+juce_add_plugin(GEM60Chorus
+    COMPANY_NAME "OpenDSP"
+    PLUGIN_MANUFACTURER_CODE Opdp
+    PLUGIN_CODE Bbdc
+    FORMATS ${BBD60_FORMATS}
+    PRODUCT_NAME "GEM 60 Chorus"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES "Fx Modulation"
+    VST2_CATEGORY kPlugCategEffect)
+
+target_sources(GEM60Chorus PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_compile_definitions(GEM60Chorus PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+target_link_libraries(GEM60Chorus
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)

@@ -1,0 +1,5 @@
+Copy your own legitimately-obtained VST2 SDK here so this path exists:
+  third_party/vst2sdk/pluginterfaces/vst2.x/aeffect.h
+  third_party/vst2sdk/pluginterfaces/vst2.x/aeffectx.h
+The CI then also builds "GEM 60 Chorus.dll" (VST2) and the installer offers it.
+Do not push the SDK to a public repository (Steinberg's licence forbids redistribution).
