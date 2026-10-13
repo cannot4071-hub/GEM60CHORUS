@@ -21,7 +21,8 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
       tbMono ("MONO", juce::Colour (0xffb4b4b4)),
       typeAtt (*p.apvts.getParameter ("type"), [this] (float v) { updateType ((int) std::lround (v)); }, nullptr),
       onAtt   (*p.apvts.getParameter ("on"),   [this] (float v) { power.setOn (v > 0.5f); }, nullptr),
-      monoAtt (*p.apvts.getParameter ("mono"), [this] (float v) { monoOn = v > 0.5f; tbMono.setSelected (monoOn); }, nullptr)
+      monoAtt (*p.apvts.getParameter ("mono"), [this] (float v) { monoOn = v > 0.5f; tbMono.setSelected (monoOn); }, nullptr),
+      levelAtt (*p.apvts.getParameter ("level"), [this] (float v) { applyLevel (v > 0.5f); }, nullptr)
 {
     setOpaque (true);
     addAndMakeVisible (panel);
@@ -30,6 +31,7 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
     addAndMakeVisible (tbI);     addAndMakeVisible (tbII);   addAndMakeVisible (tbBoth);
     addAndMakeVisible (tbMono);
     addAndMakeVisible (power);   addAndMakeVisible (menuBtn);
+    addAndMakeVisible (levelBtn); addAndMakeVisible (levelLed);
 
     tbI.onClick    = [this] { typeAtt.setValueAsCompleteGesture (0.0f); };
     tbII.onClick   = [this] { typeAtt.setValueAsCompleteGesture (1.0f); };
@@ -37,14 +39,32 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
     tbMono.onClick = [this] { monoAtt.setValueAsCompleteGesture (monoOn ? 0.0f : 1.0f); };
     power.onChange = [this] (bool b) { onAtt.setValueAsCompleteGesture (b ? 1.0f : 0.0f); };
     menuBtn.onClick = [this] { showScaleMenu(); };
+    levelBtn.onClick = [this] { levelAtt.setValueAsCompleteGesture (levelOn ? 0.0f : 1.0f); };
 
     typeAtt.sendInitialUpdate();
     onAtt.sendInitialUpdate();
     monoAtt.sendInitialUpdate();
+    levelAtt.sendInitialUpdate();
 
     setResizable (false, false);
     const float s = (float) getScalePercent() * 0.01f;
-    setSize (juce::roundToInt (gemui::kW * s), juce::roundToInt (gemui::kH * s));
+    applyScaledSize (s);
+}
+
+void BBD60Editor::applyScaledSize (float s)
+{
+    const float h = levelOn ? gemui::kH : gemui::kHCompact;
+    setSize (juce::roundToInt (gemui::kW * s), juce::roundToInt (h * s));
+}
+
+void BBD60Editor::applyLevel (bool on)
+{
+    levelOn = on;
+    levelBtn.setOn (on);
+    levelLed.setOn (on);
+    panel.setShowBottom (on);
+    noiseF.setVisible (on);  mixF.setVisible (on);  levelF.setVisible (on);
+    if (getWidth() > 0) applyScaledSize ((float) getWidth() / gemui::kW);
 }
 
 void BBD60Editor::resized()
@@ -56,7 +76,7 @@ void BBD60Editor::resized()
                      juce::roundToInt (w * s), juce::roundToInt (h * s));
     };
 
-    panel.setBounds (getLocalBounds());
+    panel.setBounds (0, 0, getWidth(), juce::roundToInt (gemui::kH * s));
     place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
     place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
     place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
@@ -67,6 +87,8 @@ void BBD60Editor::resized()
     place (tbMono, 382.0f, 196.0f, bw, bh);
     place (power,  404.0f, 66.0f, 36.0f, 56.0f);
     place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
+    place (levelBtn, 87.0f, 260.0f, 46.0f, 24.0f);
+    place (levelLed, 62.0f, 265.0f, 14.0f, 14.0f);
 }
 
 void BBD60Editor::updateType (int t)
@@ -80,16 +102,15 @@ namespace { constexpr int kScales[] = { 50, 100, 200, 300, 400 }; }
 
 int BBD60Editor::getScalePercent() const
 {
-    const int v = (int) proc.apvts.state.getProperty ("uiScalePct", 50);
+    const int v = (int) proc.apvts.state.getProperty ("uiScalePct", 100);   // default 100%
     for (int s : kScales) if (s == v) return v;
-    return 50;
+    return 100;
 }
 
 void BBD60Editor::setScale (int pct)
 {
     proc.apvts.state.setProperty ("uiScalePct", pct, nullptr);
-    const float s = (float) pct * 0.01f;
-    setSize (juce::roundToInt (gemui::kW * s), juce::roundToInt (gemui::kH * s));
+    applyScaledSize ((float) pct * 0.01f);
 }
 
 void BBD60Editor::showScaleMenu()

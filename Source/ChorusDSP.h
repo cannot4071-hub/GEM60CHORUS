@@ -37,7 +37,7 @@ struct ModeSpec { float rateHz, minMs, maxMs; };
 //        (I = +-0.5 ms, II = +-1.1 ms around ~3.5 ms). I+II depth is an assumption.
 inline constexpr ModeSpec kModeI    { 0.50f, 3.0f, 4.0f };
 inline constexpr ModeSpec kModeII   { 0.83f, 2.4f, 4.6f };
-inline constexpr ModeSpec kModeBoth { 8.30f, 3.2f, 3.8f };
+inline constexpr ModeSpec kModeBoth { 1.00f, 3.03f, 3.57f };   // Juno-60 I+II: ~1 Hz, ~8% depth (Juno-6 is the 8 Hz one)
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
 // Wet-path treble roll-off ("voicing").  Published analyses of the Juno-60 chorus describe a 12 dB/oct
@@ -52,7 +52,7 @@ inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 //                  Tune by ear, or measure with tools/measure_wet.cpp + tools/analyze.py and compare
 //                  against a recording of the hardware / your reference plugin.
 inline constexpr float kTrebleCutHz = 8000.0f;
-inline constexpr float kTrebleCutAmount[3] = { 0.0f, 1.0f, 0.0f };
+inline constexpr float kTrebleCutAmount[3] = { 0.0f, 0.0f, 0.0f };   // no documented extra voicing -> disabled
 
 struct Params
 {
@@ -220,7 +220,7 @@ public:
 
         noiseAmp  = (p.noise < 0.02f) ? 0.0f                      // fader at minimum = truly silent
                                       : juce::Decibels::decibelsToGain (-90.0f + 40.0f * p.noise);
-        driveGain = 1.75f;
+        driveGain = 1.0f;
     }
 
     void process (float* L, float* R, int n)

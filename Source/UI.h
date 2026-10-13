@@ -6,6 +6,7 @@
 namespace gemui
 {
 inline constexpr float kW = 480.0f, kH = 560.0f;
+inline constexpr float kHCompact = 330.0f;   // height when LEVEL is off (NOISE/OUTPUT hidden)
 
 class ScaledComponent : public juce::Component
 {
@@ -29,6 +30,8 @@ class Panel : public ScaledComponent
 {
 public:
     Panel() : ScaledComponent (kW, kH) { setOpaque (true); setInterceptsMouseClicks (false, false); }
+    void setShowBottom (bool b) { if (b != showBottom) { showBottom = b; repaint(); } }
+    bool showBottom = false;
 
 protected:
     void header (juce::Graphics& g, float x, float y, float w, const juce::String& t,
@@ -91,6 +94,7 @@ protected:
         g.setColour (red);  g.fillRect (40.0f, 292.0f, 140.0f, 9.0f);
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
+        if (! showBottom) return;
         header (g, 40.0f, 316.0f, 140.0f, "NOISE",  cream, dark);
         header (g, 196.0f, 316.0f, 244.0f, "OUTPUT", blue, juce::Colours::white);
         label  (g, "LEVEL", 40.0f, 350.0f, 140.0f);
@@ -251,5 +255,44 @@ protected:
                                                  juce::Colour (0xffc9bfa2), 0.0f, 42.0f, false));
         g.fillRoundedRectangle (4.0f, 4.0f, 38.0f, 38.0f, 3.0f);
     }
+};
+
+// ---------------------------------------------------------------- LEVEL button + green light
+class LevelButton : public ScaledComponent
+{
+public:
+    LevelButton() : ScaledComponent (46.0f, 24.0f) {}
+    std::function<void()> onClick;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void setOn (bool b) { on = b; }
+protected:
+    void draw (juce::Graphics& g) override
+    {
+        g.setColour (juce::Colours::black);
+        g.fillRoundedRectangle (1.0f, 1.0f, 44.0f, 22.0f, 4.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff1e8cf), 0.0f, 3.0f,
+                                                 juce::Colour (0xffc9bfa2), 0.0f, 21.0f, false));
+        g.fillRoundedRectangle (3.0f, 3.0f, 40.0f, 18.0f, 3.0f);
+        g.setColour (juce::Colours::black);
+        g.setFont (juce::Font (10.0f, juce::Font::bold));
+        g.drawText ("LEVEL", 3, 3, 40, 18, juce::Justification::centred);
+    }
+    bool on = false;
+};
+
+class GreenLight : public ScaledComponent
+{
+public:
+    GreenLight() : ScaledComponent (14.0f, 14.0f) { setInterceptsMouseClicks (false, false); }
+    void setOn (bool b) { if (b != on) { on = b; repaint(); } }
+protected:
+    void draw (juce::Graphics& g) override
+    {
+        if (on) { g.setColour (juce::Colour (0xff2bff4a).withAlpha (0.30f)); g.fillEllipse (0.0f, 0.0f, 14.0f, 14.0f); }
+        g.setColour (juce::Colours::black);                 g.fillEllipse (2.0f, 2.0f, 10.0f, 10.0f);
+        g.setColour (on ? juce::Colour (0xff2bff4a) : juce::Colour (0xff0f3a16));
+        g.fillEllipse (3.0f, 3.0f, 8.0f, 8.0f);
+    }
+    bool on = false;
 };
 } // namespace gemui

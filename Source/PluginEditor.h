@@ -10,8 +10,9 @@ public:
     void resized() override;
 
 private:
-    int  getScalePercent() const;      // 50, 100, 200, 300 or 400 (default 50)
+    int  getScalePercent() const;      // 50, 100, 200, 300 or 400 (default 100)
     void setScale (int s);
+    void applyScaledSize (float s);
     void showScaleMenu();
     void runScaleMenu();
     void updateType (int t);
@@ -22,8 +23,12 @@ private:
     gemui::TypeButton tbI, tbII, tbBoth, tbMono;
     gemui::PowerSwitch power;
     gemui::MenuButton menuBtn;
+    gemui::LevelButton levelBtn;
+    gemui::GreenLight  levelLed;
+    bool levelOn = false;
+    void applyLevel (bool on);
     bool monoOn = false;
-    juce::ParameterAttachment typeAtt, onAtt, monoAtt;
+    juce::ParameterAttachment typeAtt, onAtt, monoAtt, levelAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BBD60Editor)
 };

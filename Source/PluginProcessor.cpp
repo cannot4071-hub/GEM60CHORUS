@@ -16,6 +16,7 @@ APVTS::ParameterLayout BBD60Processor::createLayout()
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "out", 1 },   "Output Level",
                  juce::NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f));
     p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mono", 1 }, "Mono", false));
+    p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "level", 1 }, "Level Section", false));
     return { p.begin(), p.end() };
 }
 

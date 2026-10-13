@@ -18,11 +18,17 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # VST2 needs the legacy Steinberg VST2 SDK. Steinberg stopped distributing it
 # and it cannot be redistributed, so it is NOT included here. If you hold a
 # valid VST2 licence/SDK copy, point JUNO_VST2_SDK_PATH at it.
-option(BBD60_BUILD_VST2 "Also build a VST2 (needs your own VST2 SDK)" OFF)
-set(BBD60_VST2_SDK_PATH "" CACHE PATH "Folder containing the VST2 SDK (pluginterfaces/vst2.x)")
+set(BBD60_VST2_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst2sdk" CACHE PATH "Folder containing the VST2 SDK (pluginterfaces/vst2.x)")
+# VST2 is built automatically when the SDK is found in third_party/vst2sdk (or the path you pass)
+if(EXISTS "${BBD60_VST2_SDK_PATH}/pluginterfaces/vst2.x/aeffect.h")
+    set(_vst2_default ON)
+else()
+    set(_vst2_default OFF)
+endif()
+option(BBD60_BUILD_VST2 "Also build a VST2 (needs your own VST2 SDK)" ${_vst2_default})
 
 # ---- JUCE ------------------------------------------------------------------
-# JUCE 7.x is pinned on purpose: it is the line that still has a VST2 wrapper.
+# JUCE 7.0.12 is pinned on purpose: JUCE 7 is the last line with a VST2 wrapper (removed in JUCE 8).
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
