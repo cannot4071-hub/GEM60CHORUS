@@ -15,6 +15,7 @@ APVTS::ParameterLayout BBD60Processor::createLayout()
                  juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f));
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "out", 1 },   "Output Level",
                  juce::NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f));
+    p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mono", 1 }, "Mono", false));
     return { p.begin(), p.end() };
 }
 
@@ -29,6 +30,7 @@ BBD60Processor::BBD60Processor()
     pMix   = apvts.getRawParameterValue ("mix");
     pNoise = apvts.getRawParameterValue ("noise");
     pOut   = apvts.getRawParameterValue ("out");
+    pMono  = apvts.getRawParameterValue ("mono");
 }
 
 void BBD60Processor::prepareToPlay (double sr, int)
@@ -57,6 +59,7 @@ void BBD60Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     p.mix      = pMix->load();
     p.noise    = pNoise->load();
     p.outputDb = pOut->load();
+    p.mono     = pMono->load() > 0.5f;
     engine.setParams (p);
 
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);

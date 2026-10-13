@@ -18,28 +18,33 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
       tbI    ("I",    juce::Colour (0xffe9dfc4)),
       tbII   ("II",   juce::Colour (0xffe8c84a)),
       tbBoth ("I+II", juce::Colour (0xffe58a1f)),
+      tbMono ("MONO", juce::Colour (0xffb4b4b4)),
       typeAtt (*p.apvts.getParameter ("type"), [this] (float v) { updateType ((int) std::lround (v)); }, nullptr),
-      onAtt   (*p.apvts.getParameter ("on"),   [this] (float v) { power.setOn (v > 0.5f); }, nullptr)
+      onAtt   (*p.apvts.getParameter ("on"),   [this] (float v) { power.setOn (v > 0.5f); }, nullptr),
+      monoAtt (*p.apvts.getParameter ("mono"), [this] (float v) { monoOn = v > 0.5f; tbMono.setSelected (monoOn); }, nullptr)
 {
     setOpaque (true);
     addAndMakeVisible (panel);
     panel.setBufferedToImage (true);          // static art is cached: cheap repaints, important under Wine
     addAndMakeVisible (noiseF);  addAndMakeVisible (mixF);   addAndMakeVisible (levelF);
     addAndMakeVisible (tbI);     addAndMakeVisible (tbII);   addAndMakeVisible (tbBoth);
+    addAndMakeVisible (tbMono);
     addAndMakeVisible (power);   addAndMakeVisible (menuBtn);
 
     tbI.onClick    = [this] { typeAtt.setValueAsCompleteGesture (0.0f); };
     tbII.onClick   = [this] { typeAtt.setValueAsCompleteGesture (1.0f); };
     tbBoth.onClick = [this] { typeAtt.setValueAsCompleteGesture (2.0f); };
+    tbMono.onClick = [this] { monoAtt.setValueAsCompleteGesture (monoOn ? 0.0f : 1.0f); };
     power.onChange = [this] (bool b) { onAtt.setValueAsCompleteGesture (b ? 1.0f : 0.0f); };
     menuBtn.onClick = [this] { showScaleMenu(); };
 
     typeAtt.sendInitialUpdate();
     onAtt.sendInitialUpdate();
+    monoAtt.sendInitialUpdate();
 
     setResizable (false, false);
-    const int s = getScalePercent();
-    setSize (juce::roundToInt (gemui::kW * (float) s), juce::roundToInt (gemui::kH * (float) s));
+    const float s = (float) getScalePercent() * 0.01f;
+    setSize (juce::roundToInt (gemui::kW * s), juce::roundToInt (gemui::kH * s));
 }
 
 void BBD60Editor::resized()
@@ -55,9 +60,11 @@ void BBD60Editor::resized()
     place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
     place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
     place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
-    place (tbI,    208.0f, 190.0f, 64.0f, 86.0f);
-    place (tbII,   288.0f, 190.0f, 64.0f, 86.0f);
-    place (tbBoth, 368.0f, 190.0f, 64.0f, 86.0f);
+    const float bw = 52.0f, bh = bw * 86.0f / 64.0f;
+    place (tbI,    202.0f, 196.0f, bw, bh);
+    place (tbII,   262.0f, 196.0f, bw, bh);
+    place (tbBoth, 322.0f, 196.0f, bw, bh);
+    place (tbMono, 382.0f, 196.0f, bw, bh);
     place (power,  404.0f, 66.0f, 36.0f, 56.0f);
     place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
 }
@@ -69,16 +76,20 @@ void BBD60Editor::updateType (int t)
     tbBoth.setSelected (t == 2);
 }
 
+namespace { constexpr int kScales[] = { 50, 100, 200, 300, 400 }; }
+
 int BBD60Editor::getScalePercent() const
 {
-    return juce::jlimit (1, 4, (int) proc.apvts.state.getProperty ("uiScale", 1));
+    const int v = (int) proc.apvts.state.getProperty ("uiScalePct", 50);
+    for (int s : kScales) if (s == v) return v;
+    return 50;
 }
 
-void BBD60Editor::setScale (int s)
+void BBD60Editor::setScale (int pct)
 {
-    s = juce::jlimit (1, 4, s);
-    proc.apvts.state.setProperty ("uiScale", s, nullptr);
-    setSize (juce::roundToInt (gemui::kW * (float) s), juce::roundToInt (gemui::kH * (float) s));
+    proc.apvts.state.setProperty ("uiScalePct", pct, nullptr);
+    const float s = (float) pct * 0.01f;
+    setSize (juce::roundToInt (gemui::kW * s), juce::roundToInt (gemui::kH * s));
 }
 
 void BBD60Editor::showScaleMenu()
@@ -98,19 +109,19 @@ void BBD60Editor::runScaleMenu()
     {
         if (auto hwnd = (HWND) peer->getNativeHandle())
         {
-            static const wchar_t* names[] = { L"Scale to 100%", L"Scale to 200%",
+            static const wchar_t* names[] = { L"Scale to 50%", L"Scale to 100%", L"Scale to 200%",
                                               L"Scale to 300%", L"Scale to 400%" };
             if (HMENU menu = CreatePopupMenu())
             {
-                for (int i = 1; i <= 4; ++i)
-                    AppendMenuW (menu, MF_STRING | (i == cur ? MF_CHECKED : 0), (UINT_PTR) i, names[i - 1]);
+                for (int i = 0; i < 5; ++i)
+                    AppendMenuW (menu, MF_STRING | (kScales[i] == cur ? MF_CHECKED : 0), (UINT_PTR) kScales[i], names[i]);
 
                 POINT pt {};
                 GetCursorPos (&pt);
                 const int cmd = (int) TrackPopupMenu (menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN,
                                                       pt.x, pt.y, 0, hwnd, nullptr);
                 DestroyMenu (menu);
-                if (cmd >= 1 && cmd <= 4 && cmd != cur)
+                if (cmd > 0 && cmd != cur)
                     setScale (cmd);
                 return;
             }
@@ -120,8 +131,8 @@ void BBD60Editor::runScaleMenu()
 
     // Fallback (Linux builds / if no native window)
     juce::PopupMenu m;
-    for (int i = 1; i <= 4; ++i)
-        m.addItem (i, "Scale to " + juce::String (i * 100) + "%", true, i == cur);
+    for (int s : kScales)
+        m.addItem (s, "Scale to " + juce::String (s) + "%", true, s == cur);
     juce::Component::SafePointer<BBD60Editor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r) { if (safe != nullptr && r > 0) safe->setScale (r); });
 }

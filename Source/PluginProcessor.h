@@ -39,7 +39,7 @@ private:
 
     std::atomic<float>* pOn = nullptr;   std::atomic<float>* pType = nullptr;
     std::atomic<float>* pMix = nullptr;  std::atomic<float>* pNoise = nullptr;
-    std::atomic<float>* pOut = nullptr;
+    std::atomic<float>* pOut = nullptr;  std::atomic<float>* pMono = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BBD60Processor)
 };

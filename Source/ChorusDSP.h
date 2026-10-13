@@ -29,9 +29,13 @@ namespace bbd60
 {
 struct ModeSpec { float rateHz, minMs, maxMs; };
 
-inline constexpr ModeSpec kModeI    { 0.513f, 1.54f, 5.15f };
-inline constexpr ModeSpec kModeII   { 0.863f, 1.54f, 5.15f };
-inline constexpr ModeSpec kModeBoth { 9.750f, 3.30f, 3.70f };
+// Rates: bench measurements of real Juno-60s (triangle LFO) average to
+//        I ~0.47 Hz, II ~0.77 Hz, I+II ~8 Hz (measured range I 0.43-0.5, II 0.7-0.83).
+// Depth: modes I and II are NOT equal. Values follow a published Juno-106 emulation
+//        (I = +-0.5 ms, II = +-1.1 ms around ~3.5 ms). I+II depth is an assumption.
+inline constexpr ModeSpec kModeI    { 0.47f, 3.0f, 4.0f };
+inline constexpr ModeSpec kModeII   { 0.77f, 2.4f, 4.6f };
+inline constexpr ModeSpec kModeBoth { 8.00f, 3.2f, 3.8f };
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
 struct Params
@@ -41,6 +45,7 @@ struct Params
     float mix = 0.5f;        // 0 dry .. 1 wet; 0.5 = hardware-like equal dry + wet
     float noise = 0.3f;      // 0..1  -> -90 .. -60 dBFS hiss
     float outputDb = 0.0f;
+    bool  mono = false;      // false = stereo (default), true = both outputs share one BBD
 };
 
 // 3 cascaded one-poles (~18 dB/oct); cutoff compensated to be the -3 dB point
@@ -161,6 +166,7 @@ public:
         wetEn.reset (sampleRate, 0.03); wetEn.setCurrentAndTargetValue (0.0f);
         mixSm.reset (sampleRate, 0.03); mixSm.setCurrentAndTargetValue (0.5f);
         outSm.reset (sampleRate, 0.03); outSm.setCurrentAndTargetValue (1.0f);
+        monoSm.reset (sampleRate, 0.03); monoSm.setCurrentAndTargetValue (0.0f);
         const auto m = kModeI;
         rate = tRate = m.rateHz;
         centerMs = tCenter = 0.5f * (m.minMs + m.maxMs);
@@ -174,6 +180,7 @@ public:
         wetEn.setTargetValue (p.on ? 1.0f : 0.0f);
         mixSm.setTargetValue (p.mix);
         outSm.setTargetValue (juce::Decibels::decibelsToGain (p.outputDb));
+        monoSm.setTargetValue (p.mono ? 1.0f : 0.0f);
 
         ModeSpec m = kModeI;
         if (p.type == 1) m = kModeII;
@@ -193,7 +200,7 @@ public:
             if (! bypassed) { for (auto& v : voices) v.reset(); bypassed = true; }
             for (int i = 0; i < n; ++i)
             {
-                mixSm.getNextValue();
+                mixSm.getNextValue();  monoSm.getNextValue();
                 const float og = outSm.getNextValue();
                 L[i] *= og;  R[i] *= og;
             }
@@ -221,7 +228,8 @@ public:
             const float in = std::tanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
             const float wl = voices[0].process (in, fi, noiseAmp);
-            const float wr = voices[1].process (in, fi, noiseAmp);
+            const float wr0 = voices[1].process (in, fi, noiseAmp);
+            const float wr = wr0 + monoSm.getNextValue() * (wl - wr0);   // mono: right follows left
 
             const float en   = wetEn.getNextValue();
             const float mix  = mixSm.getNextValue();
@@ -247,7 +255,7 @@ private:
     }
 
     std::array<BbdVoice, 2> voices;
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm, monoSm;
     bool  bypassed = false;
     float fs = 44100.0f, fi = 176400.0f, phase = 0.0f, triS = 0.0f, triA = 0.01f;
     float rate = 0.5f, centerMs = 3.3f, halfMs = 1.8f;
