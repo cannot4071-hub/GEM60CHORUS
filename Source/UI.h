@@ -94,8 +94,8 @@ protected:
         g.setColour (red);  g.fillRect (40.0f, 292.0f, 140.0f, 9.0f);
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
-        // SPEED label under TYPE buttons (always visible)
-        label (g, "SPEED", 196.0f, 242.0f, 48.0f, juce::Justification::centred, 11.0f);
+        // SPEED label centred over the speed bar (TYPE column)
+        label (g, "SPEED", 196.0f, 242.0f, 244.0f, juce::Justification::centred, 11.0f);
         label (g, "0.5x",  246.0f, 272.0f, 36.0f, juce::Justification::centred, 10.0f);
         label (g, "2x",    370.0f, 272.0f, 30.0f, juce::Justification::centred, 10.0f);
 
@@ -276,11 +276,11 @@ private:
     juce::ParameterAttachment att;
 };
 
-// ---------------------------------------------------------------- small ON/OFF toggle for speed (right of speed fader)
+// ---------------------------------------------------------------- green LED button for speed enable (right of bar)
 class SpeedToggle : public ScaledComponent
 {
 public:
-    SpeedToggle() : ScaledComponent (28.0f, 28.0f) {}
+    SpeedToggle() : ScaledComponent (22.0f, 22.0f) {}
     std::function<void (bool)> onChange;
 
     void setOn (bool b) { if (b != on) { on = b; repaint(); } }
@@ -290,17 +290,21 @@ public:
 protected:
     void draw (juce::Graphics& g) override
     {
-        // compact horizontal-friendly mini lever
-        g.setColour (juce::Colour (0xff0a0a0a));
-        g.fillRoundedRectangle (3.0f, 1.0f, 22.0f, 26.0f, 4.0f);
-        g.setColour (juce::Colour (0xff6a6a6a));
-        g.drawRoundedRectangle (3.0f, 1.0f, 22.0f, 26.0f, 4.0f, 1.2f);
-
-        const float y = on ? 8.0f : 20.0f;
-        g.setColour (juce::Colour (0xffbfbfbf));
-        g.fillEllipse (7.0f, y - 5.0f, 14.0f, 14.0f);
-        g.setColour (juce::Colour (0xff888888));
-        g.drawEllipse (7.0f, y - 5.0f, 14.0f, 14.0f, 1.0f);
+        // green LED: bright when ON, dim dark-green when OFF (matches LEVEL LED style)
+        if (on)
+        {
+            g.setColour (juce::Colour (0xff2bff4a).withAlpha (0.35f));
+            g.fillEllipse (0.0f, 0.0f, 22.0f, 22.0f);
+        }
+        g.setColour (juce::Colours::black);
+        g.fillEllipse (3.0f, 3.0f, 16.0f, 16.0f);
+        g.setColour (on ? juce::Colour (0xff2bff4a) : juce::Colour (0xff0f3a16));
+        g.fillEllipse (4.5f, 4.5f, 13.0f, 13.0f);
+        if (on)
+        {
+            g.setColour (juce::Colour (0xffa8ffb8).withAlpha (0.55f));
+            g.fillEllipse (7.0f, 6.5f, 5.0f, 4.0f); // small highlight
+        }
     }
 
 private:

@@ -92,16 +92,16 @@ void BBD60Editor::resized()
     place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
     place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
 
-    // TYPE buttons compact height (base 60)
+    // TYPE buttons — nudged down to tighten empty space under TYPE header
     const float bw = 52.0f, bh = bw * 60.0f / 64.0f;
-    place (tbI,    202.0f, 178.0f, bw, bh);
-    place (tbII,   262.0f, 178.0f, bw, bh);
-    place (tbBoth, 322.0f, 178.0f, bw, bh);
-    place (tbMono, 382.0f, 178.0f, bw, bh);
+    place (tbI,    202.0f, 188.0f, bw, bh);
+    place (tbII,   262.0f, 188.0f, bw, bh);
+    place (tbBoth, 322.0f, 188.0f, bw, bh);
+    place (tbMono, 382.0f, 188.0f, bw, bh);
 
-    // SPEED horizontal bar + toggle under TYPE buttons
+    // SPEED horizontal bar + green LED enable button
     place (speedF,      246.0f, 250.0f, 160.0f, 28.0f);
-    place (speedToggle, 412.0f, 250.0f, 28.0f, 28.0f);
+    place (speedToggle, 414.0f, 253.0f, 22.0f, 22.0f);
 
     place (power,  404.0f, 66.0f, 36.0f, 56.0f);
     place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);

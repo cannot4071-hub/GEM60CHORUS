@@ -70,25 +70,65 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # VST2 headers ship in-repo (third_party/vst2sdk); build VST2 on every run.
+      - name: Detect VST2 SDK
+        id: vst2
+        run: |
+          sdk="third_party/vst2sdk/pluginterfaces/vst2.x/aeffect.h"
+          if [ -f "$sdk" ]; then
+            p="$(cd third_party/vst2sdk && pwd)"
+            echo "VST2_ARGS=-DBBD60_BUILD_VST2=ON -DBBD60_VST2_SDK_PATH=$p" >> "$GITHUB_ENV"
+            echo "HAVE_VST2=1" >> "$GITHUB_ENV"
+            echo "found=1" >> "$GITHUB_OUTPUT"
+            echo "VST2 headers found: building VST2"
+          else
+            echo "found=0" >> "$GITHUB_OUTPUT"
+            echo "No VST2 headers: building VST3 only"
+          fi
+
       - name: Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype6-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
             libxrandr-dev libxrender-dev libgl1-mesa-dev libfontconfig1-dev
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${VST2_ARGS:-}
+
       - name: Build
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel
+        run: cmake --build build --parallel
+
       - uses: actions/upload-artifact@v4
         with:
           name: GEM-60-CHORUS-Linux-VST3
           path: build/GEM60Chorus_artefacts/Release/VST3/**
 
+      - uses: actions/upload-artifact@v4
+        if: env.HAVE_VST2 == '1'
+        with:
+          name: GEM-60-CHORUS-Linux-VST2
+          path: build/GEM60Chorus_artefacts/Release/VST/**
+
   macos:
-    runs-on: macos-latest
+    # macos-latest is currently macOS 15 / Xcode 26; JUCE 7.0.12 fails to
+    # build juceaide there (CGWindowListCreateImage unavailable). Pin to 14.
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
+
+      - name: Detect VST2 SDK
+        run: |
+          sdk="third_party/vst2sdk/pluginterfaces/vst2.x/aeffect.h"
+          if [ -f "$sdk" ]; then
+            p="$(cd third_party/vst2sdk && pwd)"
+            echo "VST2_ARGS=-DBBD60_BUILD_VST2=ON -DBBD60_VST2_SDK_PATH=$p" >> "$GITHUB_ENV"
+            echo "HAVE_VST2=1" >> "$GITHUB_ENV"
+            echo "VST2 headers found: building VST2"
+          else
+            echo "No VST2 headers: building VST3/AU only"
+          fi
 
       - name: Toolchain info
         run: |
@@ -100,7 +140,7 @@ jobs:
       - name: Configure (universal arm64 + x86_64)
         run: |
           set -o pipefail
-          cmake -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+          cmake -B build -DCMAKE_BUILD_TYPE=Release ${VST2_ARGS:-} 2>&1 | tee configure.log
 
       - name: Build
         run: |
@@ -130,6 +170,10 @@ jobs:
             codesign --force --deep --sign - "$b"
             codesign --verify --deep --strict "$b" && echo "signed OK: $b"
           done
+          if [ -d "$A/VST/GEM 60 CHORUS.vst" ]; then
+            codesign --force --deep --sign - "$A/VST/GEM 60 CHORUS.vst"
+            codesign --verify --deep --strict "$A/VST/GEM 60 CHORUS.vst" && echo "signed OK: VST2"
+          fi
 
       # Informational only: Apple's own Audio Unit validator. A failure here never fails the build.
       - name: auval (informational)
@@ -147,6 +191,9 @@ jobs:
           ditto -c -k --keepParent "$A/VST3/GEM 60 CHORUS.vst3"        "out/GEM-60-CHORUS-VST3.zip"
           ditto -c -k --keepParent "$A/AU/GEM 60 CHORUS.component"     "out/GEM-60-CHORUS-AU.zip"
           ditto -c -k --keepParent "$A/Standalone/GEM 60 CHORUS.app"   "out/GEM-60-CHORUS-Standalone.zip"
+          if [ -d "$A/VST/GEM 60 CHORUS.vst" ]; then
+            ditto -c -k --keepParent "$A/VST/GEM 60 CHORUS.vst"        "out/GEM-60-CHORUS-VST2.zip"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

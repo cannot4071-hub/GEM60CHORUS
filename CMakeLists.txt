@@ -15,17 +15,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # ---- Options ---------------------------------------------------------------
-# VST2 needs the legacy Steinberg VST2 SDK. Steinberg stopped distributing it
-# and it cannot be redistributed, so it is NOT included here. If you hold a
-# valid VST2 licence/SDK copy, point JUNO_VST2_SDK_PATH at it.
-set(BBD60_VST2_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst2sdk" CACHE PATH "Folder containing the VST2 SDK (pluginterfaces/vst2.x)")
-# VST2 is built automatically when the SDK is found in third_party/vst2sdk (or the path you pass)
+# VST2: Steinberg-layout headers ship in third_party/vst2sdk so JUCE 7 can build
+# the VST2 wrapper on every platform. (Not the proprietary Steinberg SDK.)
+# Optional clean-room reference: third_party/xaymar-vst2sdk (Xaymar/vst2sdk).
+set(BBD60_VST2_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst2sdk" CACHE PATH "Folder containing pluginterfaces/vst2.x")
 if(EXISTS "${BBD60_VST2_SDK_PATH}/pluginterfaces/vst2.x/aeffect.h")
     set(_vst2_default ON)
 else()
     set(_vst2_default OFF)
 endif()
-option(BBD60_BUILD_VST2 "Also build a VST2 (needs your own VST2 SDK)" ${_vst2_default})
+option(BBD60_BUILD_VST2 "Build VST2 format (requires headers under BBD60_VST2_SDK_PATH)" ${_vst2_default})
 
 # ---- JUCE ------------------------------------------------------------------
 # JUCE 7.0.12 is pinned on purpose: JUCE 7 is the last line with a VST2 wrapper (removed in JUCE 8).
