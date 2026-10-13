@@ -10,6 +10,28 @@
  #include <windows.h>
 #endif
 
+namespace
+{
+// Roland / many native UIs stay responsive under Wine because they paint with plain GDI.
+// JUCE editors often pick Direct2D (or another accelerated peer path) which frequently
+// deadlocks or stops delivering mouse/paint under Wine — the classic "frozen GUI".
+bool runningUnderWine() noexcept
+{
+#if JUCE_WINDOWS
+    static const bool wine = []() noexcept
+    {
+        if (HMODULE ntdll = GetModuleHandleW (L"ntdll.dll"))
+            if (GetProcAddress (ntdll, "wine_get_version") != nullptr)
+                return true;
+        return false;
+    }();
+    return wine;
+#else
+    return false;
+#endif
+}
+} // namespace
+
 BBD60Editor::BBD60Editor (BBD60Processor& p)
     : AudioProcessorEditor (&p), proc (p),
       noiseF (*p.apvts.getParameter ("noise")),
@@ -33,8 +55,12 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
                   }, nullptr)
 {
     setOpaque (true);
+    setWantsKeyboardFocus (false);
     addAndMakeVisible (panel);
-    panel.setBufferedToImage (true);          // static art is cached: cheap repaints, important under Wine
+    // Cached static art is fine on native Windows; under Wine the extra bitmap path
+    // can desync hit-testing / paints and contribute to a frozen editor.
+    if (! runningUnderWine())
+        panel.setBufferedToImage (true);
     addAndMakeVisible (noiseF);  addAndMakeVisible (mixF);   addAndMakeVisible (levelF);
     addAndMakeVisible (speedF);  addAndMakeVisible (speedToggle);
     addAndMakeVisible (tbI);     addAndMakeVisible (tbII);   addAndMakeVisible (tbBoth);
@@ -66,6 +92,42 @@ void BBD60Editor::applyScaledSize (float s)
 {
     const float h = levelOn ? gemui::kH : gemui::kHCompact;
     setSize (juce::roundToInt (gemui::kW * s), juce::roundToInt (h * s));
+}
+
+void BBD60Editor::applyWineFriendlyRendering()
+{
+#if JUCE_WINDOWS
+    if (wineRenderApplied)
+        return;
+
+    auto* peer = getPeer();
+    if (peer == nullptr)
+        return;
+
+    // Always prefer the first (software / GDI) engine on Windows hosts.
+    // Under Wine this avoids Direct2D paths that leave the editor painted but inert.
+    // On real Windows GDI remains correct for this simple custom-drawn UI.
+    const auto engines = peer->getAvailableRenderingEngines();
+    if (! engines.isEmpty())
+        peer->setCurrentRenderingEngine (0);
+
+    wineRenderApplied = true;
+#else
+    juce::ignoreUnused (wineRenderApplied);
+#endif
+}
+
+void BBD60Editor::visibilityChanged()
+{
+    if (isShowing())
+        applyWineFriendlyRendering();
+}
+
+void BBD60Editor::parentHierarchyChanged()
+{
+    // Peer is often created only after the editor is re-parented into the host window.
+    if (getPeer() != nullptr)
+        applyWineFriendlyRendering();
 }
 
 void BBD60Editor::applyLevel (bool on)

@@ -236,7 +236,7 @@ public:
         rate = tRate = m.rateHz;
         centerMs = tCenter = m.centerMs;
         halfMs   = tHalf   = m.modMs;
-        stereoMs = tStereo = m.stereoMs
+        stereoMs = tStereo = m.stereoMs;
         phase = 0.0f; triS = 0.0f; ctr = 0;
         updateControl();
     }
