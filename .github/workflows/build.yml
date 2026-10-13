@@ -22,15 +22,20 @@ jobs:
             Write-Host "No VST2 SDK: building VST3 only"
           }
 
+      - name: Set up MSVC compiler
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Configure
         shell: pwsh
         run: |
           $extra = @()
           if ($env:VST2_ARGS) { $extra = $env:VST2_ARGS -split ' ' }
-          cmake -B build -G "Visual Studio 17 2022" -A x64 @extra
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release @extra
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --parallel
 
       - name: Stage installer payload
         shell: pwsh
