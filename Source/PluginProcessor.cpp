@@ -6,16 +6,15 @@ using APVTS = juce::AudioProcessorValueTreeState;
 APVTS::ParameterLayout BBD60Processor::createLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
-    p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "modeI", 1 },  "Chorus I",  true));
-    p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "modeII", 1 }, "Chorus II", false));
+    p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "on", 1 }, "Chorus On", true));
+    p.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "type", 1 }, "Type",
+                 juce::StringArray { "I", "II", "I+II" }, 0));
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "mix", 1 },   "Mix",
                  juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f));
-    p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "noise", 1 }, "Hiss",
-                 juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f));
-    p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "drive", 1 }, "Drive",
-                 juce::NormalisableRange<float> (0.0f, 1.0f), 0.25f));
-    p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "out", 1 },   "Output",
-                 juce::NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+    p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "noise", 1 }, "Noise Level",
+                 juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f));
+    p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "out", 1 },   "Output Level",
+                 juce::NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f));
     return { p.begin(), p.end() };
 }
 
@@ -25,11 +24,10 @@ BBD60Processor::BBD60Processor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
-    pI     = apvts.getRawParameterValue ("modeI");
-    pII    = apvts.getRawParameterValue ("modeII");
+    pOn    = apvts.getRawParameterValue ("on");
+    pType  = apvts.getRawParameterValue ("type");
     pMix   = apvts.getRawParameterValue ("mix");
     pNoise = apvts.getRawParameterValue ("noise");
-    pDrive = apvts.getRawParameterValue ("drive");
     pOut   = apvts.getRawParameterValue ("out");
 }
 
@@ -54,11 +52,10 @@ void BBD60Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         buffer.copyFrom (1, 0, buffer, 0, 0, n);
 
     bbd60::Params p;
-    p.modeI    = pI->load()  > 0.5f;
-    p.modeII   = pII->load() > 0.5f;
+    p.on       = pOn->load() > 0.5f;
+    p.type     = (int) std::lround (pType->load());
     p.mix      = pMix->load();
     p.noise    = pNoise->load();
-    p.drive    = pDrive->load();
     p.outputDb = pOut->load();
     engine.setParams (p);
 

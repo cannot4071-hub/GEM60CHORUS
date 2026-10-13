@@ -1,58 +1,127 @@
 #include "PluginEditor.h"
 
-void BBD60Editor::addKnob (Knob& k, const juce::String& text, const juce::String& id)
-{
-    k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 18);
-    k.slider.setColour (juce::Slider::rotarySliderFillColourId, juce::Colour (0xffe8702a));
-    addAndMakeVisible (k.slider);
-    k.label.setText (text, juce::dontSendNotification);
-    k.label.setJustificationType (juce::Justification::centred);
-    k.label.setColour (juce::Label::textColourId, juce::Colours::white);
-    addAndMakeVisible (k.label);
-    k.att = std::make_unique<SliderAtt> (proc.apvts, id, k.slider);
-}
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+#endif
 
-BBD60Editor::BBD60Editor (BBD60Processor& p) : AudioProcessorEditor (&p), proc (p)
+BBD60Editor::BBD60Editor (BBD60Processor& p)
+    : AudioProcessorEditor (&p), proc (p),
+      noiseF (*p.apvts.getParameter ("noise")),
+      mixF   (*p.apvts.getParameter ("mix")),
+      levelF (*p.apvts.getParameter ("out")),
+      tbI    ("I",    juce::Colour (0xffe9dfc4)),
+      tbII   ("II",   juce::Colour (0xffe8c84a)),
+      tbBoth ("I+II", juce::Colour (0xffe58a1f)),
+      typeAtt (*p.apvts.getParameter ("type"), [this] (float v) { updateType ((int) std::lround (v)); }, nullptr),
+      onAtt   (*p.apvts.getParameter ("on"),   [this] (float v) { power.setOn (v > 0.5f); }, nullptr)
 {
-    for (auto* b : { &btnI, &btnII })
-    {
-        b->setClickingTogglesState (true);
-        b->setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff3a3a3a));
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe8702a));
-        addAndMakeVisible (*b);
-    }
-    attI  = std::make_unique<ButtonAtt> (proc.apvts, "modeI",  btnI);
-    attII = std::make_unique<ButtonAtt> (proc.apvts, "modeII", btnII);
+    setOpaque (true);
+    addAndMakeVisible (panel);
+    panel.setBufferedToImage (true);          // static art is cached: cheap repaints, important under Wine
+    addAndMakeVisible (noiseF);  addAndMakeVisible (mixF);   addAndMakeVisible (levelF);
+    addAndMakeVisible (tbI);     addAndMakeVisible (tbII);   addAndMakeVisible (tbBoth);
+    addAndMakeVisible (power);   addAndMakeVisible (menuBtn);
 
-    addKnob (mix,   "MIX",    "mix");
-    addKnob (noise, "HISS",   "noise");
-    addKnob (drive, "DRIVE",  "drive");
-    addKnob (out,   "OUTPUT", "out");
-    setSize (460, 260);
-}
+    tbI.onClick    = [this] { typeAtt.setValueAsCompleteGesture (0.0f); };
+    tbII.onClick   = [this] { typeAtt.setValueAsCompleteGesture (1.0f); };
+    tbBoth.onClick = [this] { typeAtt.setValueAsCompleteGesture (2.0f); };
+    power.onChange = [this] (bool b) { onAtt.setValueAsCompleteGesture (b ? 1.0f : 0.0f); };
+    menuBtn.onClick = [this] { showScaleMenu(); };
 
-void BBD60Editor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff1e1e22));
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::Font (22.0f, juce::Font::bold));
-    g.drawText ("GEM 60 CHORUS", getLocalBounds().removeFromTop (44), juce::Justification::centred);
+    typeAtt.sendInitialUpdate();
+    onAtt.sendInitialUpdate();
+
+    setResizable (false, false);
+    const int s = getScalePercent();
+    setSize (juce::roundToInt (gemui::kW * (float) s), juce::roundToInt (gemui::kH * (float) s));
 }
 
 void BBD60Editor::resized()
 {
-    auto r = getLocalBounds().reduced (16);
-    r.removeFromTop (36);
-    auto buttons = r.removeFromTop (50);
-    btnI.setBounds  (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (30, 4));
-    btnII.setBounds (buttons.reduced (30, 4));
-
-    r.removeFromTop (8);
-    const int w = r.getWidth() / 4;
-    for (auto* k : { &mix, &noise, &drive, &out })
+    const float s = (float) getWidth() / gemui::kW;
+    auto place = [s] (juce::Component& c, float x, float y, float w, float h)
     {
-        auto c = r.removeFromLeft (w);
-        k->label.setBounds (c.removeFromTop (18));
-        k->slider.setBounds (c);
+        c.setBounds (juce::roundToInt (x * s), juce::roundToInt (y * s),
+                     juce::roundToInt (w * s), juce::roundToInt (h * s));
+    };
+
+    panel.setBounds (getLocalBounds());
+    place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
+    place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
+    place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
+    place (tbI,    208.0f, 190.0f, 64.0f, 86.0f);
+    place (tbII,   288.0f, 190.0f, 64.0f, 86.0f);
+    place (tbBoth, 368.0f, 190.0f, 64.0f, 86.0f);
+    place (power,  404.0f, 66.0f, 36.0f, 56.0f);
+    place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
+}
+
+void BBD60Editor::updateType (int t)
+{
+    tbI.setSelected (t == 0);
+    tbII.setSelected (t == 1);
+    tbBoth.setSelected (t == 2);
+}
+
+int BBD60Editor::getScalePercent() const
+{
+    return juce::jlimit (1, 4, (int) proc.apvts.state.getProperty ("uiScale", 1));
+}
+
+void BBD60Editor::setScale (int s)
+{
+    s = juce::jlimit (1, 4, s);
+    proc.apvts.state.setProperty ("uiScale", s, nullptr);
+    setSize (juce::roundToInt (gemui::kW * (float) s), juce::roundToInt (gemui::kH * (float) s));
+}
+
+void BBD60Editor::showScaleMenu()
+{
+    // run after the mouse event has finished so the click is fully handled first
+    juce::Component::SafePointer<BBD60Editor> safe (this);
+    juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->runScaleMenu(); });
+}
+
+void BBD60Editor::runScaleMenu()
+{
+    const int cur = getScalePercent();
+
+#if JUCE_WINDOWS
+    // Real Win32 drop-down menu (not a JUCE-drawn popup)
+    if (auto* peer = getPeer())
+    {
+        if (auto hwnd = (HWND) peer->getNativeHandle())
+        {
+            static const wchar_t* names[] = { L"Scale to 100%", L"Scale to 200%",
+                                              L"Scale to 300%", L"Scale to 400%" };
+            if (HMENU menu = CreatePopupMenu())
+            {
+                for (int i = 1; i <= 4; ++i)
+                    AppendMenuW (menu, MF_STRING | (i == cur ? MF_CHECKED : 0), (UINT_PTR) i, names[i - 1]);
+
+                POINT pt {};
+                GetCursorPos (&pt);
+                const int cmd = (int) TrackPopupMenu (menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN,
+                                                      pt.x, pt.y, 0, hwnd, nullptr);
+                DestroyMenu (menu);
+                if (cmd >= 1 && cmd <= 4 && cmd != cur)
+                    setScale (cmd);
+                return;
+            }
+        }
     }
+#endif
+
+    // Fallback (Linux builds / if no native window)
+    juce::PopupMenu m;
+    for (int i = 1; i <= 4; ++i)
+        m.addItem (i, "Scale to " + juce::String (i * 100) + "%", true, i == cur);
+    juce::Component::SafePointer<BBD60Editor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r) { if (safe != nullptr && r > 0) safe->setScale (r); });
 }

@@ -3,26 +3,27 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
-/*  BBD60 chorus engine
-    --------------------
-    Modelled from publicly documented behaviour of the 1980s Roland
-    Juno-6/60/106 chorus (not from any plugin binary):
+/*  GEM 60 Chorus engine
+    ---------------------
+    Modelled from publicly documented behaviour of 1980s Roland Juno-6/60/106
+    style BBD choruses (circuit analyses / service-manual level info):
 
-      * Mono input -> two independent bucket-brigade delay lines (256 stage,
-        MN3009 class), one per output channel.
-      * Triangle LFO. Left and right delays move in OPPOSITE directions.
-      * Mode I   : ~0.5 Hz,  delay ~1.5 - 5.2 ms
-        Mode II  : ~0.86 Hz, delay ~1.5 - 5.2 ms
-        Mode I+II: ~9.75 Hz, narrow sweep around ~3.5 ms (fast, shallow)
-      * BBD clock frequency follows the delay time: fclk = N / (2 * T),
-        N = 256. Anti-alias (input) and reconstruction (output) low-pass
-        filters track the clock, so longer delays sound darker.
-      * Companding hiss, mild saturation, dry + wet summed at equal level.
+      * Mono input -> two independent 256-stage BBDs (MN3009 class).
+      * A BBD is a FIFO clocked at fclk. 256 stages = 128 samples in flight,
+        so delay T = 128 / fclk  (= N / 2fclk). The LFO modulates the CLOCK,
+        and the delay change (and its tiny pitch shift) falls out naturally.
+      * Triangle LFO; left/right clocks move in opposite directions.
+      * Mode I ~0.51 Hz, II ~0.86 Hz (both ~1.5-5.2 ms), I+II ~9.75 Hz
+        shallow around ~3.5 ms.
+      * Input anti-alias and output reconstruction low-pass filters track
+        the clock, the BBD output is a sample-and-hold staircase that is
+        averaged over each host sample (box filter) and then smoothed by the
+        reconstruction filter.
+      * Rounded triangle LFO (analog integrator), slow mode crossfades,
+        input saturation, filtered BBD hiss, dry + wet at equal level.
 
-    The numbers below are approximations taken from published measurements
-    and are meant to be tuned by ear / against your own hardware.        */
+    All constants are approximations: tune by ear.                         */
 
 namespace bbd60
 {
@@ -31,46 +32,18 @@ struct ModeSpec { float rateHz, minMs, maxMs; };
 inline constexpr ModeSpec kModeI    { 0.513f, 1.54f, 5.15f };
 inline constexpr ModeSpec kModeII   { 0.863f, 1.54f, 5.15f };
 inline constexpr ModeSpec kModeBoth { 9.750f, 3.30f, 3.70f };
-inline constexpr float    kBbdStages = 256.0f;
+inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
 struct Params
 {
-    bool  modeI = false, modeII = false;
-    float mix = 0.5f;       // 0.5 == hardware-like equal dry + wet
-    float noise = 0.5f;     // 0..1 -> -90 .. -60 dBFS hiss
-    float drive = 0.25f;    // 0..1 input saturation
+    bool  on = true;
+    int   type = 0;          // 0 = I, 1 = II, 2 = I+II
+    float mix = 0.5f;        // 0 dry .. 1 wet; 0.5 = hardware-like equal dry + wet
+    float noise = 0.3f;      // 0..1  -> -90 .. -60 dBFS hiss
     float outputDb = 0.0f;
 };
 
-// ---- helpers ---------------------------------------------------------------
-class DelayLine
-{
-public:
-    void prepare (int sizePow2) { buf.assign ((size_t) sizePow2, 0.0f); mask = sizePow2 - 1; w = 0; }
-    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); }
-    void write (float x) { buf[(size_t) w] = x; w = (w + 1) & mask; }
-
-    // delay in samples, must be >= 3. 4-point Hermite interpolation.
-    float read (float delay) const
-    {
-        const float p  = (float) w - delay;
-        const int   i0 = (int) std::floor (p);
-        const float t  = p - (float) i0;
-        const float xm1 = buf[(size_t) ((i0 - 1) & mask)];
-        const float x0  = buf[(size_t) ( i0      & mask)];
-        const float x1  = buf[(size_t) ((i0 + 1) & mask)];
-        const float x2  = buf[(size_t) ((i0 + 2) & mask)];
-        const float c1 = 0.5f * (x1 - xm1);
-        const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-        return ((c3 * t + c2) * t + c1) * t + x0;
-    }
-private:
-    std::vector<float> buf;
-    int mask = 0, w = 0;
-};
-
-// 3 cascaded one-poles (~18 dB/oct), cutoff compensated to be the -3 dB point
+// 3 cascaded one-poles (~18 dB/oct); cutoff compensated to be the -3 dB point
 struct Lowpass3
 {
     std::array<float, 3> z {};
@@ -90,49 +63,86 @@ struct Lowpass3
 
 struct BbdVoice
 {
-    DelayLine line;
-    Lowpass3  pre, post;
-    float     delayMs = 3.0f;
-    void reset() { line.reset(); pre.reset(); post.reset(); }
+    std::array<float, kBbdFifo> fifo {};
+    int   idx = 0;
+    float held = 0.0f, prevIn = 0.0f, clkPhase = 0.0f;
+    Lowpass3 pre, post;
+    float delayMs = 3.0f;
+    uint32_t seed = 0x1234567u;
+
+    void reset()
+    {
+        fifo.fill (0.0f); idx = 0; held = prevIn = clkPhase = 0.0f;
+        pre.reset(); post.reset();
+    }
+
+    float noise()
+    {
+        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;     // xorshift32
+        return (float) (int32_t) seed * (1.0f / 2147483648.0f);
+    }
+
+    // one host-rate sample in -> one host-rate sample out
+    float process (float x, float fs, float noiseAmp)
+    {
+        const float in   = pre.process (x);
+        const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, delayMs) * 0.001f);
+        const float inc  = fclk / fs;                 // clock ticks per host sample
+        float acc = 0.0f, pos = 0.0f;
+
+        clkPhase += inc;
+        while (clkPhase >= 1.0f)
+        {
+            clkPhase -= 1.0f;
+            const float tau = juce::jlimit (0.0f, 1.0f, 1.0f - clkPhase / inc);  // tick time in this sample
+            const float s   = prevIn + (in - prevIn) * tau;                      // input sampled at the tick
+            acc  += held * (tau - pos);                                          // integrate the staircase
+            pos   = tau;
+            held  = fifo[(size_t) idx];                                          // oldest bucket -> output
+            fifo[(size_t) idx] = s;                                              // newest sample in
+            if (++idx >= kBbdFifo) idx = 0;
+        }
+        acc += held * (1.0f - pos);
+        prevIn = in;
+
+        acc += noiseAmp * noise();
+        return post.process (acc);
+    }
 };
 
-// ---- engine ----------------------------------------------------------------
 class ChorusEngine
 {
 public:
     void prepare (double sampleRate)
     {
         fs = (float) sampleRate;
-        for (auto& v : voices) { v.line.prepare (8192); v.reset(); }
-        const auto smoothA = [this] (float sec) { return 1.0f - std::exp (-1.0f / (sec * fs)); };
-        modSmooth = smoothA (0.03f);
-        noiseLp.a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 7000.0f / fs);
-        wetEn.reset (sampleRate, 0.02);  wetEn.setCurrentAndTargetValue (0.0f);
-        mixSm.reset (sampleRate, 0.02);  mixSm.setCurrentAndTargetValue (0.5f);
-        outSm.reset (sampleRate, 0.02);  outSm.setCurrentAndTargetValue (1.0f);
+        voices[0].reset(); voices[1].reset();
+        voices[0].seed = 0x1234567u; voices[1].seed = 0x9e3779b9u;
+        modSmooth = 1.0f - std::exp (-1.0f / (0.12f * fs));      // slow, click-free mode changes
+        wetEn.reset (sampleRate, 0.03); wetEn.setCurrentAndTargetValue (0.0f);
+        mixSm.reset (sampleRate, 0.03); mixSm.setCurrentAndTargetValue (0.5f);
+        outSm.reset (sampleRate, 0.03); outSm.setCurrentAndTargetValue (1.0f);
         const auto m = kModeI;
-        rate = m.rateHz; centerMs = 0.5f * (m.minMs + m.maxMs); halfMs = 0.5f * (m.maxMs - m.minMs);
-        phase = 0.0f; ctr = 0;
-        updateFilters();
+        rate = tRate = m.rateHz;
+        centerMs = tCenter = 0.5f * (m.minMs + m.maxMs);
+        halfMs   = tHalf   = 0.5f * (m.maxMs - m.minMs);
+        phase = 0.0f; triS = 0.0f; ctr = 0;
+        updateControl();
     }
-
-    void reset() { for (auto& v : voices) v.reset(); }
 
     void setParams (const Params& p)
     {
-        params = p;
-        const bool on = p.modeI || p.modeII;
-        wetEn.setTargetValue (on ? 1.0f : 0.0f);
+        wetEn.setTargetValue (p.on ? 1.0f : 0.0f);
         mixSm.setTargetValue (p.mix);
         outSm.setTargetValue (juce::Decibels::decibelsToGain (p.outputDb));
 
         ModeSpec m = kModeI;
-        if (p.modeI && p.modeII) m = kModeBoth;
-        else if (p.modeII)       m = kModeII;
+        if (p.type == 1) m = kModeII;
+        else if (p.type == 2) m = kModeBoth;
         tRate = m.rateHz; tCenter = 0.5f * (m.minMs + m.maxMs); tHalf = 0.5f * (m.maxMs - m.minMs);
 
         noiseAmp  = juce::Decibels::decibelsToGain (-90.0f + 30.0f * p.noise);
-        driveGain = 1.0f + 3.0f * p.drive;
+        driveGain = 1.75f;
     }
 
     void process (float* L, float* R, int n)
@@ -145,26 +155,19 @@ public:
 
             phase += rate / fs;
             if (phase >= 1.0f) phase -= 1.0f;
-            const float tri = 4.0f * std::abs (phase - 0.5f) - 1.0f;   // -1..1
+            const float tri = 4.0f * std::abs (phase - 0.5f) - 1.0f;     // -1..1
+            triS += triA * (tri - triS);                                  // rounded corners
 
-            voices[0].delayMs = centerMs + halfMs * tri;   // left
-            voices[1].delayMs = centerMs - halfMs * tri;   // right (inverted)
+            voices[0].delayMs = centerMs + halfMs * triS;                 // left
+            voices[1].delayMs = centerMs - halfMs * triS;                 // right (inverted)
 
-            if ((ctr++ & 15) == 0) updateFilters();
+            if ((ctr++ & 15) == 0) updateControl();
 
             const float dryL = L[i], dryR = R[i];
-            float in = 0.5f * (dryL + dryR);
-            in = std::tanh (in * driveGain) / driveGain;
+            const float in = std::tanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
-            float wet[2];
-            for (int c = 0; c < 2; ++c)
-            {
-                auto& v = voices[(size_t) c];
-                v.line.write (v.pre.process (in));
-                float d = v.line.read (juce::jmax (4.0f, v.delayMs * 0.001f * fs));
-                d += noiseAmp * noiseSample();
-                wet[c] = v.post.process (d);
-            }
+            const float wl = voices[0].process (in, fs, noiseAmp);
+            const float wr = voices[1].process (in, fs, noiseAmp);
 
             const float en   = wetEn.getNextValue();
             const float mix  = mixSm.getNextValue();
@@ -172,41 +175,29 @@ public:
             const float dryG = 1.0f + en * (juce::jmin (1.0f, 2.0f * (1.0f - mix)) - 1.0f);
             const float wetG = en * juce::jmin (1.0f, 2.0f * mix);
 
-            L[i] = (dryL * dryG + wet[0] * wetG) * og;
-            R[i] = (dryR * dryG + wet[1] * wetG) * og;
+            L[i] = (dryL * dryG + wl * wetG) * og;
+            R[i] = (dryR * dryG + wr * wetG) * og;
         }
     }
 
 private:
-    void updateFilters()
+    void updateControl()
     {
         for (auto& v : voices)
         {
-            const float fclk = (kBbdStages / 2.0f) / (v.delayMs * 0.001f);     // N/(2T)
-            const float fc   = juce::jlimit (3000.0f, 13000.0f, 0.4f * fclk);
-            v.pre.setCutoff (fc, fs);
-            v.post.setCutoff (fc, fs);
+            const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, v.delayMs) * 0.001f);
+            v.pre.setCutoff  (juce::jlimit (3000.0f, 12500.0f, 0.40f * fclk), fs);
+            v.post.setCutoff (juce::jlimit (2500.0f, 12000.0f, 0.32f * fclk), fs);
         }
+        triA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmax (rate, 0.1f) * 6.0f / fs);
     }
-
-    float noiseSample()
-    {
-        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;           // xorshift32
-        const float w = (float) (int32_t) seed * (1.0f / 2147483648.0f);
-        noiseLp.z[0] += noiseLp.a * (w - noiseLp.z[0]);
-        return noiseLp.z[0] * 2.0f;
-    }
-
-    struct OnePole { float z[1] {0}; float a = 0.5f; } noiseLp;
 
     std::array<BbdVoice, 2> voices;
-    Params params;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm;
-    float fs = 44100.0f, phase = 0.0f;
+    float fs = 44100.0f, phase = 0.0f, triS = 0.0f, triA = 0.01f;
     float rate = 0.5f, centerMs = 3.3f, halfMs = 1.8f;
     float tRate = 0.5f, tCenter = 3.3f, tHalf = 1.8f, modSmooth = 0.001f;
-    float noiseAmp = 0.0f, driveGain = 1.0f;
-    uint32_t seed = 0x1234567u;
+    float noiseAmp = 0.0f, driveGain = 1.75f;
     int ctr = 0;
 };
 } // namespace bbd60

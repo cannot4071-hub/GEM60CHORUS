@@ -37,9 +37,9 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     bbd60::ChorusEngine engine;
 
-    std::atomic<float>* pI = nullptr; std::atomic<float>* pII = nullptr;
-    std::atomic<float>* pMix = nullptr; std::atomic<float>* pNoise = nullptr;
-    std::atomic<float>* pDrive = nullptr; std::atomic<float>* pOut = nullptr;
+    std::atomic<float>* pOn = nullptr;   std::atomic<float>* pType = nullptr;
+    std::atomic<float>* pMix = nullptr;  std::atomic<float>* pNoise = nullptr;
+    std::atomic<float>* pOut = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BBD60Processor)
 };
