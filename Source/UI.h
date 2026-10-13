@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <functional>
+#include <BinaryData.h>
 
 // Original GEM 60 CHORUS panel, drawn at a fixed base size (kW x kH) and scaled.
 namespace gemui
@@ -13,7 +14,7 @@ class ScaledComponent : public juce::Component
 public:
     ScaledComponent (float bw, float bh) : baseW (bw), baseH (bh) {}
 
-    void paint (juce::Graphics& g) final
+    void paint (juce::Graphics& g) override
     {
         g.addTransform (juce::AffineTransform::scale ((float) getWidth() / baseW));
         draw (g);
@@ -26,14 +27,72 @@ protected:
 };
 
 // ---------------------------------------------------------------- static panel
+enum class UiTheme { legacy = 0, theme3d = 1 };
+
 class Panel : public ScaledComponent
 {
 public:
     Panel() : ScaledComponent (kW, kH) { setOpaque (true); setInterceptsMouseClicks (false, false); }
     void setShowBottom (bool b) { if (b != showBottom) { showBottom = b; repaint(); } }
+    void setTheme (UiTheme t)
+    {
+        if (t == theme) return;
+        theme = t;
+        if (theme == UiTheme::theme3d)
+            ensureThemeImagesLoaded();
+        repaint();
+    }
+    void setScalePercent (int pct)
+    {
+        if (pct == scalePct) return;
+        scalePct = pct;
+        if (theme == UiTheme::theme3d)
+            repaint();
+    }
+    UiTheme getTheme() const { return theme; }
     bool showBottom = false;
 
+    void paint (juce::Graphics& g) override
+    {
+        if (theme == UiTheme::theme3d)
+        {
+            ensureThemeImagesLoaded();
+            const juce::Image& img = imageForScale (scalePct);
+            if (img.isValid())
+            {
+                // Crop to compact height when LEVEL is off (top portion of full panel art)
+                const int srcH = showBottom ? img.getHeight()
+                                           : juce::roundToInt ((float) img.getHeight() * (kHCompact / kH));
+                g.drawImage (img,
+                             0, 0, getWidth(), getHeight(),
+                             0, 0, img.getWidth(), srcH);
+                return;
+            }
+        }
+        ScaledComponent::paint (g); // Legacy: vector-drawn panel
+    }
+
 protected:
+    void ensureThemeImagesLoaded()
+    {
+        if (img1x.isValid()) return;
+        img1x = juce::ImageCache::getFromMemory (BinaryData::panel_1x_png, BinaryData::panel_1x_pngSize);
+        img2x = juce::ImageCache::getFromMemory (BinaryData::panel_2x_png, BinaryData::panel_2x_pngSize);
+        img3x = juce::ImageCache::getFromMemory (BinaryData::panel_3x_png, BinaryData::panel_3x_pngSize);
+        img4x = juce::ImageCache::getFromMemory (BinaryData::panel_4x_png, BinaryData::panel_4x_pngSize);
+    }
+    const juce::Image& imageForScale (int pct) const
+    {
+        if (pct >= 400 && img4x.isValid()) return img4x;
+        if (pct >= 300 && img3x.isValid()) return img3x;
+        if (pct >= 200 && img2x.isValid()) return img2x;
+        return img1x;
+    }
+
+    UiTheme theme = UiTheme::legacy;
+    int scalePct = 100;
+    juce::Image img1x, img2x, img3x, img4x;
+
     void header (juce::Graphics& g, float x, float y, float w, const juce::String& t,
                  juce::Colour bg, juce::Colour fg)
     {

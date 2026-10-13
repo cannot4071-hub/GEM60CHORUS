@@ -87,6 +87,7 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
     setResizable (false, false);
     const float s = (float) getScalePercent() * 0.01f;
     applyScaledSize (s);
+    applyTheme (getThemeId());
 }
 
 void BBD60Editor::applyScaledSize (float s)
@@ -201,6 +202,20 @@ void BBD60Editor::setScale (int pct)
 {
     proc.apvts.state.setProperty ("uiScalePct", pct, nullptr);
     applyScaledSize ((float) pct * 0.01f);
+    panel.setScalePercent (pct);
+}
+
+int BBD60Editor::getThemeId() const
+{
+    const int v = (int) proc.apvts.state.getProperty ("uiTheme", 0);
+    return (v == 1) ? 1 : 0;
+}
+
+void BBD60Editor::applyTheme (int id)
+{
+    proc.apvts.state.setProperty ("uiTheme", id, nullptr);
+    panel.setTheme (id == 1 ? gemui::UiTheme::theme3d : gemui::UiTheme::legacy);
+    panel.setScalePercent (getScalePercent());
 }
 
 void BBD60Editor::showScaleMenu()
@@ -212,7 +227,10 @@ void BBD60Editor::showScaleMenu()
 
 void BBD60Editor::runScaleMenu()
 {
-    const int cur = getScalePercent();
+    const int curScale = getScalePercent();
+    const int curTheme = getThemeId();
+    // Menu IDs: 1 = Legacy theme, 2 = 3D theme; 100/200/300/400 = scale
+    constexpr int kThemeLegacy = 1, kTheme3d = 2;
 
 #if JUCE_WINDOWS
     // Real Win32 drop-down menu (not a JUCE-drawn popup)
@@ -220,30 +238,47 @@ void BBD60Editor::runScaleMenu()
     {
         if (auto hwnd = (HWND) peer->getNativeHandle())
         {
-            static const wchar_t* names[] = { L"Scale to 100%", L"Scale to 200%",
-                                              L"Scale to 300%", L"Scale to 400%" };
             if (HMENU menu = CreatePopupMenu())
             {
+                AppendMenuW (menu, MF_STRING | (curTheme == 0 ? MF_CHECKED : 0),
+                             (UINT_PTR) kThemeLegacy, L"Legacy Theme - by MrGemStar");
+                AppendMenuW (menu, MF_STRING | (curTheme == 1 ? MF_CHECKED : 0),
+                             (UINT_PTR) kTheme3d, L"3D Theme - by 1987RickJoy");
+                AppendMenuW (menu, MF_SEPARATOR, 0, nullptr);
+
+                static const wchar_t* names[] = { L"Scale to 100%", L"Scale to 200%",
+                                                  L"Scale to 300%", L"Scale to 400%" };
                 for (int i = 0; i < 4; ++i)
-                    AppendMenuW (menu, MF_STRING | (kScales[i] == cur ? MF_CHECKED : 0), (UINT_PTR) kScales[i], names[i]);
+                    AppendMenuW (menu, MF_STRING | (kScales[i] == curScale ? MF_CHECKED : 0),
+                                 (UINT_PTR) kScales[i], names[i]);
 
                 POINT pt {};
                 GetCursorPos (&pt);
                 const int cmd = (int) TrackPopupMenu (menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN,
                                                       pt.x, pt.y, 0, hwnd, nullptr);
                 DestroyMenu (menu);
-                if (cmd > 0 && cmd != cur)
-                    setScale (cmd);
+                if (cmd == kThemeLegacy)      applyTheme (0);
+                else if (cmd == kTheme3d)     applyTheme (1);
+                else if (cmd > 0)             setScale (cmd);
                 return;
             }
         }
     }
 #endif
 
-    // Fallback (Linux builds / if no native window)
+    // Fallback (Linux / macOS / if no native window)
     juce::PopupMenu m;
+    m.addItem (kThemeLegacy, "Legacy Theme - by MrGemStar", true, curTheme == 0);
+    m.addItem (kTheme3d,     "3D Theme - by 1987RickJoy",   true, curTheme == 1);
+    m.addSeparator();
     for (int s : kScales)
-        m.addItem (s, "Scale to " + juce::String (s) + "%", true, s == cur);
+        m.addItem (s, "Scale to " + juce::String (s) + "%", true, s == curScale);
     juce::Component::SafePointer<BBD60Editor> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r) { if (safe != nullptr && r > 0) safe->setScale (r); });
+    m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        if (r == 1) safe->applyTheme (0);
+        else if (r == 2) safe->applyTheme (1);
+        else safe->setScale (r);
+    });
 }

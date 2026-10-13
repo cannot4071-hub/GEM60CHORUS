@@ -47,6 +47,15 @@ target_sources(GEM60Chorus PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
+# 3D theme panel artwork (1x–4x) — by 1987RickJoy
+juce_add_binary_data(GEM60ChorusAssets
+    HEADER_NAME BinaryData.h
+    SOURCES
+        Assets/theme3d/panel_1x.png
+        Assets/theme3d/panel_2x.png
+        Assets/theme3d/panel_3x.png
+        Assets/theme3d/panel_4x.png)
+
 target_compile_definitions(GEM60Chorus PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -57,6 +66,7 @@ target_compile_definitions(GEM60Chorus PUBLIC
 
 target_link_libraries(GEM60Chorus
     PRIVATE
+        GEM60ChorusAssets
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

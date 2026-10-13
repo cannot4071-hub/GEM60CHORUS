@@ -14,6 +14,8 @@ public:
 private:
     int  getScalePercent() const;      // 100, 200, 300 or 400 (default 100)
     void setScale (int s);
+    int  getThemeId() const;           // 0 = Legacy, 1 = 3D
+    void applyTheme (int id);
     void applyScaledSize (float s);
     void showScaleMenu();
     void runScaleMenu();
