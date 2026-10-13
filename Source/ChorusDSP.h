@@ -40,7 +40,7 @@ struct ModeSpec { float rateHz, minMs, maxMs; };
 //          (previous ±1.95 ms produced an overly "pitchy" LFO on sustained notes)
 // I+II: narrow/shallow as on the 60
 inline constexpr ModeSpec kModeI    { 0.50f, 2.95f, 4.05f };   // ~3.5 ms ±0.55 ms
-inline constexpr ModeSpec kModeII   { 0.82f, 2.40f, 4.60f };   // ~3.5 ms ±1.10 ms
+inline constexpr ModeSpec kModeII   { 1.64f, 2.40f, 4.60f };   // ~3.5 ms ±1.10 ms, LFO 2× (was 0.82 Hz)
 inline constexpr ModeSpec kModeBoth { 1.00f, 3.15f, 3.65f };   // ~3.4 ms ±0.25 ms
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
