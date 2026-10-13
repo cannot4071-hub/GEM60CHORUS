@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
 # macOS: universal binary (Apple Silicon + Intel). Must be set before project().
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
-set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
+# 10.15, not 10.13.  JUCE's VST3 manifest helper and the VST3 SDK are C++17 (std::variant / std::optional
+# in the JSON code).  Apple's libc++ annotates parts of those as "introduced in macOS 10.14/10.15", so a
+# low deployment target can turn them into hard compile errors.  10.15 is also the minimum macOS the
+# real Roland JUNO-60 CHORUS plug-in lists, so nothing is lost.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "")
 
 project(GEM60Chorus VERSION 0.1.0 LANGUAGES C CXX)
 
@@ -49,7 +53,11 @@ juce_add_plugin(GEM60Chorus
     NEEDS_MIDI_OUTPUT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES "Fx Modulation"
-    VST2_CATEGORY kPlugCategEffect)
+    VST2_CATEGORY kPlugCategEffect
+    # macOS only (ignored elsewhere).  The Standalone app opens an audio input; without this usage string
+    # macOS terminates the app the moment it touches the microphone/line-in.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "GEM 60 CHORUS needs audio input to process your sound.")
 
 target_sources(GEM60Chorus PRIVATE
     Source/PluginProcessor.cpp
@@ -69,8 +77,13 @@ target_link_libraries(GEM60Chorus
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# LTO is skipped on macOS: it adds risk to a universal (arm64 + x86_64) build and the DSP is header-only
+# and already inlined, so it buys nothing there.
+if(NOT APPLE)
+    target_link_libraries(GEM60Chorus PUBLIC juce::juce_recommended_lto_flags)
+endif()
 
 # Speed: optimise the DSP translation units hard (fast math is fine for this DSP).
 if(MSVC)

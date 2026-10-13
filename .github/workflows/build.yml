@@ -89,17 +89,78 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build (universal arm64 + x86_64)
+
+      - name: Toolchain info
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel
+          sw_vers
+          xcodebuild -version
+          cmake --version
+          clang --version | head -1
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          set -o pipefail
+          cmake -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build --parallel 2>&1 | tee build.log
+
+      - name: Verify universal binaries
+        run: |
+          A="build/GEM60Chorus_artefacts/Release"
+          for b in "$A/VST3/GEM 60 CHORUS.vst3/Contents/MacOS/"* \
+                   "$A/AU/GEM 60 CHORUS.component/Contents/MacOS/"* \
+                   "$A/Standalone/GEM 60 CHORUS.app/Contents/MacOS/"*; do
+            archs="$(lipo -archs "$b")"
+            echo "$b: $archs"
+            case "$archs" in
+              *arm64*x86_64*|*x86_64*arm64*) ;;
+              *) echo "::error::not a universal binary: $b"; exit 1 ;;
+            esac
+          done
+
+      # Apple Silicon refuses to load unsigned code, and hosts are stricter about sealed bundles.
+      # Ad-hoc signing (-) needs no developer account; it is NOT notarisation (see README).
+      - name: Ad-hoc codesign bundles
+        run: |
+          A="build/GEM60Chorus_artefacts/Release"
+          for b in "$A/VST3/GEM 60 CHORUS.vst3" "$A/AU/GEM 60 CHORUS.component" "$A/Standalone/GEM 60 CHORUS.app"; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --deep --strict "$b" && echo "signed OK: $b"
+          done
+
+      # Informational only: Apple's own Audio Unit validator. A failure here never fails the build.
+      - name: auval (informational)
+        continue-on-error: true
+        run: |
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R "build/GEM60Chorus_artefacts/Release/AU/GEM 60 CHORUS.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aufx Bbdc Opdp 2>&1 | tail -40
+
       - name: Package (ditto keeps bundle structure)
         run: |
           mkdir -p out
           A="build/GEM60Chorus_artefacts/Release"
-          ditto -c -k --keepParent "$A/VST3/GEM 60 CHORUS.vst3"     "out/GEM-60-CHORUS-VST3.zip"
-          ditto -c -k --keepParent "$A/AU/GEM 60 CHORUS.component" "out/GEM-60-CHORUS-AU.zip"
+          ditto -c -k --keepParent "$A/VST3/GEM 60 CHORUS.vst3"        "out/GEM-60-CHORUS-VST3.zip"
+          ditto -c -k --keepParent "$A/AU/GEM 60 CHORUS.component"     "out/GEM-60-CHORUS-AU.zip"
+          ditto -c -k --keepParent "$A/Standalone/GEM 60 CHORUS.app"   "out/GEM-60-CHORUS-Standalone.zip"
+
       - uses: actions/upload-artifact@v4
         with:
           name: GEM-60-CHORUS-macOS
           path: out/*.zip
+
+      # If anything above failed, the full compiler output is attached so the actual error is visible.
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GEM-60-CHORUS-macOS-build-logs
+          path: |
+            configure.log
+            build.log
+            build/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore

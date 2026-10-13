@@ -20,6 +20,7 @@
         the clock, the BBD output is a sample-and-hold staircase that is
         averaged over each host sample (box filter) and then smoothed by the
         reconstruction filter.
+      * Wet-only 12 dB/oct treble roll-off in mode II (see kTrebleCutHz / kTrebleCutAmount).
       * Rounded triangle LFO (analog integrator), slow mode crossfades,
         input saturation, filtered BBD hiss, dry + wet at equal level.
 
@@ -38,6 +39,20 @@ inline constexpr ModeSpec kModeI    { 0.50f, 3.0f, 4.0f };
 inline constexpr ModeSpec kModeII   { 0.83f, 2.4f, 4.6f };
 inline constexpr ModeSpec kModeBoth { 8.30f, 3.2f, 3.8f };
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
+
+// Wet-path treble roll-off ("voicing").  Published analyses of the Juno-60 chorus describe a 12 dB/oct
+// low-pass in front of the BBD and a BBD that is effectively clocked around 70 kHz, i.e. a dark,
+// band-limited wet signal.  The BBD engine below on its own leaves the wet path quite bright
+// (about -3 dB @ 6 kHz, -7 dB @ 10 kHz, identical in every mode), which is most obvious in mode II.
+//
+// kTrebleCutHz     corner of a 2nd-order (12 dB/oct) Butterworth low-pass applied to the WET signal only.
+//                  The dry signal is never filtered.
+// kTrebleCutAmount per mode {I, II, I+II}: 0 = wet untouched, 1 = full roll-off, in between = blend.
+//                  Mode II gets the full cut; I and I+II are unchanged (bit-identical to before).
+//                  Tune by ear, or measure with tools/measure_wet.cpp + tools/analyze.py and compare
+//                  against a recording of the hardware / your reference plugin.
+inline constexpr float kTrebleCutHz = 8000.0f;
+inline constexpr float kTrebleCutAmount[3] = { 0.0f, 1.0f, 0.0f };
 
 struct Params
 {
@@ -176,6 +191,12 @@ public:
         mixSm.reset (sampleRate, 0.03); mixSm.setCurrentAndTargetValue (0.5f);
         outSm.reset (sampleRate, 0.03); outSm.setCurrentAndTargetValue (1.0f);
         monoSm.reset (sampleRate, 0.03); monoSm.setCurrentAndTargetValue (0.0f);
+        for (auto& b : wetLp)
+        {
+            b.reset();
+            b.setLowpass (juce::jmin (kTrebleCutHz, 0.45f * fs), fs, 0.70710678f);   // Butterworth
+        }
+        trebleAmt = tTrebleAmt = kTrebleCutAmount[0];
         const auto m = kModeI;
         rate = tRate = m.rateHz;
         centerMs = tCenter = 0.5f * (m.minMs + m.maxMs);
@@ -195,6 +216,7 @@ public:
         if (p.type == 1) m = kModeII;
         else if (p.type == 2) m = kModeBoth;
         tRate = m.rateHz; tCenter = 0.5f * (m.minMs + m.maxMs); tHalf = 0.5f * (m.maxMs - m.minMs);
+        tTrebleAmt = kTrebleCutAmount[juce::jlimit (0, 2, p.type)];
 
         noiseAmp  = (p.noise < 0.02f) ? 0.0f                      // fader at minimum = truly silent
                                       : juce::Decibels::decibelsToGain (-90.0f + 40.0f * p.noise);
@@ -206,7 +228,7 @@ public:
         // Chorus OFF (and fade finished): true bypass, nothing from the BBD path reaches the output
         if (wetEn.getTargetValue() == 0.0f && ! wetEn.isSmoothing())
         {
-            if (! bypassed) { for (auto& v : voices) v.reset(); bypassed = true; }
+            if (! bypassed) { for (auto& v : voices) v.reset(); for (auto& b : wetLp) b.reset(); bypassed = true; }
             for (int i = 0; i < n; ++i)
             {
                 mixSm.getNextValue();  monoSm.getNextValue();
@@ -222,6 +244,7 @@ public:
             rate     += modSmooth * (tRate   - rate);
             centerMs += modSmooth * (tCenter - centerMs);
             halfMs   += modSmooth * (tHalf   - halfMs);
+            trebleAmt += modSmooth * (tTrebleAmt - trebleAmt);           // slow, click-free mode II voicing change
 
             phase += rate / fs;
             if (phase >= 1.0f) phase -= 1.0f;
@@ -236,8 +259,11 @@ public:
             const float dryL = L[i], dryR = R[i];
             const float in = fastTanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
-            const float wl = voices[0].process (in, fi, noiseAmp);
-            const float wr0 = voices[1].process (in, fi, noiseAmp);
+            const float wlRaw  = voices[0].process (in, fi, noiseAmp);
+            const float wrRaw  = voices[1].process (in, fi, noiseAmp);
+            // wet-only treble roll-off (filters always run so their state stays continuous)
+            const float wl  = wlRaw + trebleAmt * (wetLp[0].process (wlRaw) - wlRaw);
+            const float wr0 = wrRaw + trebleAmt * (wetLp[1].process (wrRaw) - wrRaw);
             const float wr = wr0 + monoSm.getNextValue() * (wl - wr0);   // mono: right follows left
 
             const float en   = wetEn.getNextValue();
@@ -264,6 +290,8 @@ private:
     }
 
     std::array<BbdVoice, 2> voices;
+    std::array<Biquad, 2>   wetLp;                 // wet-path treble roll-off, one per channel
+    float trebleAmt = 0.0f, tTrebleAmt = 0.0f;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm, monoSm;
     bool  bypassed = false;
     float fs = 44100.0f, fi = 176400.0f, phase = 0.0f, triS = 0.0f, triA = 0.01f;
