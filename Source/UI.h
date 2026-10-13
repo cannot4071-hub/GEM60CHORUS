@@ -95,9 +95,9 @@ protected:
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
         // SPEED label under TYPE buttons (always visible)
-        label (g, "SPEED", 196.0f, 250.0f, 120.0f, juce::Justification::centred, 11.0f);
-        label (g, "0.5x",  196.0f, 268.0f, 40.0f, juce::Justification::centred, 10.0f);
-        label (g, "2x",    300.0f, 268.0f, 40.0f, juce::Justification::centred, 10.0f);
+        label (g, "SPEED", 196.0f, 248.0f, 50.0f, juce::Justification::centred, 11.0f);
+        label (g, "0.5x",  246.0f, 268.0f, 36.0f, juce::Justification::centred, 10.0f);
+        label (g, "2x",    370.0f, 268.0f, 30.0f, juce::Justification::centred, 10.0f);
 
         if (! showBottom) return;
         header (g, 40.0f, 316.0f, 140.0f, "NOISE",  cream, dark);
@@ -179,12 +179,12 @@ private:
     juce::ParameterAttachment att;
 };
 
-// ---------------------------------------------------------------- compact vertical speed fader (0.5 .. 2.0)
+// ---------------------------------------------------------------- horizontal speed bar (0.5 .. 2.0)
 class SpeedFader : public ScaledComponent
 {
 public:
     explicit SpeedFader (juce::RangedAudioParameter& p)
-        : ScaledComponent (48.0f, 70.0f), param (p),
+        : ScaledComponent (160.0f, 28.0f), param (p),
           att (p, [this] (float v) { value = v; repaint(); }, nullptr)
     {
         att.sendInitialUpdate();
@@ -204,12 +204,12 @@ public:
     {
         if (! enabled) return;
         att.beginGesture();
-        setFromY (e.position.y / k());
+        setFromX (e.position.x / k());
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (! enabled) return;
-        setFromY (e.position.y / k());
+        setFromX (e.position.x / k());
     }
     void mouseUp (const juce::MouseEvent&) override
     {
@@ -224,18 +224,16 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
         if (! enabled) return;
-        // step by 0.1 via the parameter's quantised range
         const float step = w.deltaY > 0 ? 0.1f : -0.1f;
-        const float cur = value;
-        const float next = juce::jlimit (0.5f, 2.0f, cur + step);
+        const float next = juce::jlimit (0.5f, 2.0f, value + step);
         att.setValueAsCompleteGesture (next);
     }
 
 protected:
-    void setFromY (float y)
+    void setFromX (float x)
     {
-        // track from y=6 to y=64 (58 px travel)
-        const float n = juce::jlimit (0.0f, 1.0f, 1.0f - (y - 6.0f) / 58.0f);
+        // track from x=8 to x=152 (144 px travel)
+        const float n = juce::jlimit (0.0f, 1.0f, (x - 8.0f) / 144.0f);
         att.setValueAsPartOfGesture (param.convertFrom0to1 (n));
     }
 
@@ -243,30 +241,32 @@ protected:
     {
         const float n = param.convertTo0to1 (value);
         const float darkMul = enabled ? 1.0f : 0.5f;
-
         auto col = [darkMul] (juce::Colour c) { return c.withMultipliedBrightness (darkMul); };
 
+        // horizontal track
         g.setColour (col (juce::Colour (0xff050505)));
-        g.fillRoundedRectangle (21.0f, 4.0f, 6.0f, 62.0f, 2.5f);
+        g.fillRoundedRectangle (6.0f, 11.0f, 148.0f, 6.0f, 3.0f);
         g.setColour (col (juce::Colour (0xff3c3c3c)));
-        g.drawRoundedRectangle (21.0f, 4.0f, 6.0f, 62.0f, 2.5f, 0.8f);
+        g.drawRoundedRectangle (6.0f, 11.0f, 148.0f, 6.0f, 3.0f, 0.8f);
 
-        // 0.5, 1.0, 1.5, 2.0 tick marks
+        // ticks at 0.5, 1.0, 1.5, 2.0
         for (int i = 0; i <= 3; ++i)
         {
-            const float y = 6.0f + (float) i * (58.0f / 3.0f);
-            g.setColour (col (juce::Colours::white.withAlpha (i == 1 || i == 3 ? 0.95f : 0.55f)));
-            g.drawLine (6.0f, y, 16.0f, y, 1.0f);
-            g.drawLine (32.0f, y, 42.0f, y, 1.0f);
+            const float x = 8.0f + (float) i * (144.0f / 3.0f);
+            const bool major = (i == 0 || i == 3 || i == 1); // emphasise 0.5 / 1 / 2
+            g.setColour (col (juce::Colours::white.withAlpha (major ? 0.9f : 0.5f)));
+            g.drawLine (x, 4.0f, x, 10.0f, 1.0f);
+            g.drawLine (x, 18.0f, x, 24.0f, 1.0f);
         }
 
-        const float ty = 6.0f + (1.0f - n) * 58.0f;
-        g.setGradientFill (juce::ColourGradient (col (juce::Colour (0xffdcdcdc)), 0.0f, ty - 6.0f,
-                                                 col (juce::Colour (0xff767676)), 0.0f, ty + 6.0f, false));
-        g.fillRoundedRectangle (10.0f, ty - 6.0f, 28.0f, 12.0f, 2.0f);
+        // thumb
+        const float tx = 8.0f + n * 144.0f;
+        g.setGradientFill (juce::ColourGradient (col (juce::Colour (0xffdcdcdc)), tx - 8.0f, 0.0f,
+                                                 col (juce::Colour (0xff767676)), tx + 8.0f, 0.0f, false));
+        g.fillRoundedRectangle (tx - 8.0f, 6.0f, 16.0f, 16.0f, 2.0f);
         g.setColour (col (juce::Colours::black));
-        g.drawRoundedRectangle (10.0f, ty - 6.0f, 28.0f, 12.0f, 2.0f, 1.0f);
-        g.fillRect (12.0f, ty - 1.0f, 24.0f, 2.0f);
+        g.drawRoundedRectangle (tx - 8.0f, 6.0f, 16.0f, 16.0f, 2.0f, 1.0f);
+        g.fillRect (tx - 1.0f, 8.0f, 2.0f, 12.0f);
     }
 
 private:
@@ -280,7 +280,7 @@ private:
 class SpeedToggle : public ScaledComponent
 {
 public:
-    SpeedToggle() : ScaledComponent (28.0f, 40.0f) {}
+    SpeedToggle() : ScaledComponent (28.0f, 28.0f) {}
     std::function<void (bool)> onChange;
 
     void setOn (bool b) { if (b != on) { on = b; repaint(); } }
@@ -290,22 +290,17 @@ public:
 protected:
     void draw (juce::Graphics& g) override
     {
-        // mini lever style matching the main power switch
+        // compact horizontal-friendly mini lever
         g.setColour (juce::Colour (0xff0a0a0a));
-        g.fillRoundedRectangle (3.0f, 1.0f, 22.0f, 38.0f, 4.0f);
+        g.fillRoundedRectangle (3.0f, 1.0f, 22.0f, 26.0f, 4.0f);
         g.setColour (juce::Colour (0xff6a6a6a));
-        g.drawRoundedRectangle (3.0f, 1.0f, 22.0f, 38.0f, 4.0f, 1.2f);
+        g.drawRoundedRectangle (3.0f, 1.0f, 22.0f, 26.0f, 4.0f, 1.2f);
 
-        const float y = on ? 10.0f : 30.0f;
+        const float y = on ? 8.0f : 20.0f;
         g.setColour (juce::Colour (0xffbfbfbf));
         g.fillEllipse (7.0f, y - 5.0f, 14.0f, 14.0f);
         g.setColour (juce::Colour (0xff888888));
         g.drawEllipse (7.0f, y - 5.0f, 14.0f, 14.0f, 1.0f);
-
-        // tiny ON/OFF text
-        g.setFont (juce::Font (8.0f, juce::Font::bold));
-        g.setColour (juce::Colours::white.withAlpha (0.7f));
-        g.drawText (on ? "ON" : "OFF", 0, on ? 26 : 2, 28, 10, juce::Justification::centred);
     }
 
 private:

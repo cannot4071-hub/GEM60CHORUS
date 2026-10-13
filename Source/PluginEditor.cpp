@@ -99,9 +99,9 @@ void BBD60Editor::resized()
     place (tbBoth, 322.0f, 180.0f, bw, bh);
     place (tbMono, 382.0f, 180.0f, bw, bh);
 
-    // SPEED fader + toggle under TYPE buttons
-    place (speedF,      250.0f, 235.0f, 48.0f, 70.0f);
-    place (speedToggle, 310.0f, 250.0f, 28.0f, 40.0f);
+    // SPEED horizontal bar + toggle under TYPE buttons
+    place (speedF,      246.0f, 248.0f, 160.0f, 28.0f);
+    place (speedToggle, 412.0f, 248.0f, 28.0f, 28.0f);
 
     place (power,  404.0f, 66.0f, 36.0f, 56.0f);
     place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
