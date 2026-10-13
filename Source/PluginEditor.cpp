@@ -45,7 +45,11 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
       tbMono ("MONO", juce::Colour (0xffb4b4b4)),
       typeAtt (*p.apvts.getParameter ("type"), [this] (float v) { updateType ((int) std::lround (v)); }, nullptr),
       onAtt   (*p.apvts.getParameter ("on"),   [this] (float v) { power.setOn (v > 0.5f); }, nullptr),
-      monoAtt (*p.apvts.getParameter ("mono"), [this] (float v) { monoOn = v > 0.5f; tbMono.setSelected (monoOn); }, nullptr),
+      monoAtt (*p.apvts.getParameter ("mono"), [this] (float v) {
+          monoOn = v > 0.5f;
+          tbMono.setSelected (monoOn);
+          panel.setMonoOn (monoOn);
+      }, nullptr),
       levelAtt (*p.apvts.getParameter ("level"), [this] (float v) { applyLevel (v > 0.5f); }, nullptr),
       speedOnAtt (*p.apvts.getParameter ("speedOn"),
                   [this] (float v)
@@ -53,6 +57,7 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
                       const bool on = v > 0.5f;
                       speedToggle.setOn (on);
                       speedF.setEnabled (on);
+                      panel.setSpeedLedOn (on);
                   }, nullptr)
 {
     setOpaque (true);
@@ -147,6 +152,7 @@ void BBD60Editor::applyLevel (bool on)
     levelBtn.setOn (on);
     levelLed.setOn (on);
     panel.setShowBottom (on);
+    panel.setLevelLedOn (on);
     noiseF.setVisible (on);  mixF.setVisible (on);  levelF.setVisible (on);
     if (getWidth() > 0) applyScaledSize ((float) getWidth() / gemui::kW);
 }
@@ -214,6 +220,7 @@ void BBD60Editor::updateType (int t)
     tbI.setSelected (t == 0);
     tbII.setSelected (t == 1);
     tbBoth.setSelected (t == 2);
+    panel.setTypeIndex (t);
 }
 
 namespace { constexpr int kScales[] = { 100, 200, 300, 400 }; }
@@ -254,6 +261,8 @@ void BBD60Editor::applyTheme (int id)
     power.setArtMode (art);
     menuBtn.setArtMode (art);
     levelBtn.setArtMode (art);
+    levelLed.setArtMode (art);
+    speedToggle.setArtMode (art);
 
     tbI.setVisible (true);
     tbII.setVisible (true);

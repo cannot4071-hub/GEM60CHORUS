@@ -57,15 +57,28 @@ public:
         if (theme == UiTheme::theme3d)
         {
             ensureThemeImagesLoaded();
-            const juce::Image& img = imageForScale (scalePct);
+            const bool compact = ! showBottom;
+            const juce::Image& img = imageForScale (scalePct, compact);
             if (img.isValid())
             {
-                // Crop to compact height when LEVEL is off (top portion of full panel art)
-                const int srcH = showBottom ? img.getHeight()
-                                           : juce::roundToInt ((float) img.getHeight() * (kHCompact / kH));
-                g.drawImage (img,
-                             0, 0, getWidth(), getHeight(),
-                             0, 0, img.getWidth(), srcH);
+                g.drawImage (img, getLocalBounds().toFloat());
+
+                // LED overlays are authored at 4x full-panel size (1920×2240)
+                auto blitLed = [&g, this] (const juce::Image& led)
+                {
+                    if (! led.isValid()) return;
+                    g.drawImage (led, getLocalBounds().toFloat(),
+                                 juce::RectanglePlacement::stretchToFit, false);
+                };
+
+                // Type indicator LEDs (only one of I / II / I+II)
+                if (typeIndex == 0)      blitLed (ledTypeI);
+                else if (typeIndex == 1) blitLed (ledTypeII);
+                else                     blitLed (ledTypeBoth);
+                if (monoOn)              blitLed (ledTypeMono);
+
+                if (levelLedOn)          blitLed (ledLevel);
+                if (speedLedOn)          blitLed (ledSpeed);
                 return;
             }
         }
@@ -80,18 +93,46 @@ protected:
         img2x = juce::ImageCache::getFromMemory (BinaryData::panel_2x_png, BinaryData::panel_2x_pngSize);
         img3x = juce::ImageCache::getFromMemory (BinaryData::panel_3x_png, BinaryData::panel_3x_pngSize);
         img4x = juce::ImageCache::getFromMemory (BinaryData::panel_4x_png, BinaryData::panel_4x_pngSize);
+        imgC1x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_1x_png, BinaryData::panel_compact_1x_pngSize);
+        imgC2x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_2x_png, BinaryData::panel_compact_2x_pngSize);
+        imgC3x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_3x_png, BinaryData::panel_compact_3x_pngSize);
+        imgC4x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_4x_png, BinaryData::panel_compact_4x_pngSize);
+        ledTypeI    = juce::ImageCache::getFromMemory (BinaryData::led_type_i_4x_png,    BinaryData::led_type_i_4x_pngSize);
+        ledTypeII   = juce::ImageCache::getFromMemory (BinaryData::led_type_ii_4x_png,   BinaryData::led_type_ii_4x_pngSize);
+        ledTypeBoth = juce::ImageCache::getFromMemory (BinaryData::led_type_both_4x_png, BinaryData::led_type_both_4x_pngSize);
+        ledTypeMono = juce::ImageCache::getFromMemory (BinaryData::led_type_mono_4x_png, BinaryData::led_type_mono_4x_pngSize);
+        ledLevel    = juce::ImageCache::getFromMemory (BinaryData::led_level_4x_png,     BinaryData::led_level_4x_pngSize);
+        ledSpeed    = juce::ImageCache::getFromMemory (BinaryData::led_speed_4x_png,     BinaryData::led_speed_4x_pngSize);
     }
-    const juce::Image& imageForScale (int pct) const
+    const juce::Image& imageForScale (int pct, bool compact) const
     {
+        if (compact)
+        {
+            if (pct >= 400 && imgC4x.isValid()) return imgC4x;
+            if (pct >= 300 && imgC3x.isValid()) return imgC3x;
+            if (pct >= 200 && imgC2x.isValid()) return imgC2x;
+            return imgC1x;
+        }
         if (pct >= 400 && img4x.isValid()) return img4x;
         if (pct >= 300 && img3x.isValid()) return img3x;
         if (pct >= 200 && img2x.isValid()) return img2x;
         return img1x;
     }
 
+    void setTypeIndex (int t) { if (typeIndex != t) { typeIndex = t; if (theme == UiTheme::theme3d) repaint(); } }
+    void setLevelLedOn (bool on) { if (levelLedOn != on) { levelLedOn = on; if (theme == UiTheme::theme3d) repaint(); } }
+    void setSpeedLedOn (bool on) { if (speedLedOn != on) { speedLedOn = on; if (theme == UiTheme::theme3d) repaint(); } }
+    void setMonoOn (bool on) { if (monoOn != on) { monoOn = on; if (theme == UiTheme::theme3d) repaint(); } }
+
     UiTheme theme = UiTheme::legacy;
     int scalePct = 100;
+    int typeIndex = 0;       // 0=I, 1=II, 2=I+II
+    bool levelLedOn = false;
+    bool speedLedOn = true;
+    bool monoOn = false;
     juce::Image img1x, img2x, img3x, img4x;
+    juce::Image imgC1x, imgC2x, imgC3x, imgC4x;
+    juce::Image ledTypeI, ledTypeII, ledTypeBoth, ledTypeMono, ledLevel, ledSpeed;
 
     void header (juce::Graphics& g, float x, float y, float w, const juce::String& t,
                  juce::Colour bg, juce::Colour fg)
@@ -344,11 +385,13 @@ public:
 
     void setOn (bool b) { if (b != on) { on = b; repaint(); } }
     bool isOn() const { return on; }
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
     void mouseDown (const juce::MouseEvent&) override { if (onChange) onChange (! on); }
 
 protected:
     void draw (juce::Graphics& g) override
     {
+        if (artMode) return;
         // green LED: bright when ON, dim dark-green when OFF (matches LEVEL LED style)
         if (on)
         {
@@ -368,6 +411,7 @@ protected:
 
 private:
     bool on = true;
+    bool artMode = false;
 };
 
 // ---------------------------------------------------------------- type button + LED  (compact height for SPEED bar)
@@ -520,14 +564,17 @@ class GreenLight : public ScaledComponent
 public:
     GreenLight() : ScaledComponent (14.0f, 14.0f) { setInterceptsMouseClicks (false, false); }
     void setOn (bool b) { if (b != on) { on = b; repaint(); } }
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
 protected:
     void draw (juce::Graphics& g) override
     {
+        if (artMode) return;
         if (on) { g.setColour (juce::Colour (0xff2bff4a).withAlpha (0.30f)); g.fillEllipse (0.0f, 0.0f, 14.0f, 14.0f); }
         g.setColour (juce::Colours::black);                 g.fillEllipse (2.0f, 2.0f, 10.0f, 10.0f);
         g.setColour (on ? juce::Colour (0xff2bff4a) : juce::Colour (0xff0f3a16));
         g.fillEllipse (3.0f, 3.0f, 8.0f, 8.0f);
     }
     bool on = false;
+    bool artMode = false;
 };
 } // namespace gemui
