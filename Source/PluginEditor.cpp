@@ -35,7 +35,7 @@ void BBD60Editor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff1e1e22));
     g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+    g.setFont (juce::Font (22.0f, juce::Font::bold));
     g.drawText ("GEM 60 CHORUS", getLocalBounds().removeFromTop (44), juce::Justification::centred);
 }
 
