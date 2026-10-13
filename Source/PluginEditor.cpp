@@ -12,16 +12,17 @@
 
 namespace
 {
-// Roland / many native UIs stay responsive under Wine because they paint with plain GDI.
-// JUCE editors often pick Direct2D (or another accelerated peer path) which frequently
-// deadlocks or stops delivering mouse/paint under Wine — the classic "frozen GUI".
+// Wine exposes this export from ntdll. Stock Wine / proton docs and JUCE's own
+// juce_isRunningInWine() use the same check. Under Wine, accelerated peers
+// (Direct2D in JUCE 8+, and some host-composited paths) often leave plugin
+// editors painted but non-interactive — force the software/GDI engine instead.
 bool runningUnderWine() noexcept
 {
 #if JUCE_WINDOWS
     static const bool wine = []() noexcept
     {
-        if (HMODULE ntdll = GetModuleHandleW (L"ntdll.dll"))
-            if (GetProcAddress (ntdll, "wine_get_version") != nullptr)
+        if (HMODULE ntdll = ::GetModuleHandleW (L"ntdll.dll"))
+            if (::GetProcAddress (ntdll, "wine_get_version") != nullptr)
                 return true;
         return false;
     }();
@@ -57,8 +58,8 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
     setOpaque (true);
     setWantsKeyboardFocus (false);
     addAndMakeVisible (panel);
-    // Cached static art is fine on native Windows; under Wine the extra bitmap path
-    // can desync hit-testing / paints and contribute to a frozen editor.
+    // setBufferedToImage helps on native Windows. Under Wine the extra bitmap
+    // path is a common contributor to frozen / non-hit-testable editors.
     if (! runningUnderWine())
         panel.setBufferedToImage (true);
     addAndMakeVisible (noiseF);  addAndMakeVisible (mixF);   addAndMakeVisible (levelF);
@@ -104,9 +105,11 @@ void BBD60Editor::applyWineFriendlyRendering()
     if (peer == nullptr)
         return;
 
-    // Always prefer the first (software / GDI) engine on Windows hosts.
-    // Under Wine this avoids Direct2D paths that leave the editor painted but inert.
-    // On real Windows GDI remains correct for this simple custom-drawn UI.
+    // JUCE docs / forum guidance: getPeer() is null in the constructor; set the
+    // engine from parentHierarchyChanged / visibilityChanged once the HWND exists.
+    // Engine 0 = Software / GDI. Avoid Direct2D (and other accelerated engines)
+    // under Wine — they are a frequent cause of frozen plugin GUIs in FL / hosts.
+    // On real Windows this is still valid for a simple custom-drawn editor.
     const auto engines = peer->getAvailableRenderingEngines();
     if (! engines.isEmpty())
         peer->setCurrentRenderingEngine (0);
@@ -125,7 +128,7 @@ void BBD60Editor::visibilityChanged()
 
 void BBD60Editor::parentHierarchyChanged()
 {
-    // Peer is often created only after the editor is re-parented into the host window.
+    // Host re-parents the editor into its window; peer appears here under Wine.
     if (getPeer() != nullptr)
         applyWineFriendlyRendering();
 }

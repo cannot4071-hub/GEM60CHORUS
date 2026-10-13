@@ -18,7 +18,7 @@ private:
     void showScaleMenu();
     void runScaleMenu();
     void updateType (int t);
-    void applyWineFriendlyRendering(); // force software/GDI peer; avoid Wine freezes
+    void applyWineFriendlyRendering();
 
     BBD60Processor& proc;
     gemui::Panel panel;

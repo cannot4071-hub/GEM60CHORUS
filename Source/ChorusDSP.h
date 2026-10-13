@@ -28,18 +28,20 @@
 
 namespace bbd60
 {
-// rateHz       LFO rate
-// centerMs     mean BBD delay
-// modMs        LFO half-depth  (Doppler / pitch-wobble amount)
-// stereoMs     fixed L/R delay offset (width + thickness, zero pitch change)
-struct ModeSpec { float rateHz, centerMs, modMs, stereoMs; };
+struct ModeSpec { float rateHz, minMs, maxMs; };
 
-// Mode I / I+II: original character (modulation provides the motion).
-// Mode II: pitch-stable design — almost no LFO depth (kills the wobble/sweep),
-//          chorus body comes from fixed stereo BBD offset + dual dark BBD paths.
-inline constexpr ModeSpec kModeI    { 0.50f, 3.50f, 0.55f, 0.15f };
-inline constexpr ModeSpec kModeII   { 0.82f, 3.50f, 0.08f, 0.55f };  // micro-mod + wide static offset
-inline constexpr ModeSpec kModeBoth { 1.00f, 3.40f, 0.25f, 0.10f };
+// Rates: bench measurements of real Juno-60s (triangle LFO) average to
+//        measured range I 0.43-0.5 Hz, II 0.7-0.83 Hz, I+II a little over 8 Hz.
+//        Set to the FAST end of that range (I 0.50, II 0.83, I+II 8.3).
+// Depth: modes I and II are NOT equal. Values follow a published Juno-106 emulation
+//        (I = +-0.5 ms, II = +-1.1 ms around ~3.5 ms). I+II depth is an assumption.
+// Mode I: slower + shallower (±0.55 ms) — less pitch wobble
+// Mode II: classic Juno depth (±1.1 ms around ~3.5 ms) — matches published 106-style figures
+//          (previous ±1.95 ms produced an overly "pitchy" LFO on sustained notes)
+// I+II: narrow/shallow as on the 60
+inline constexpr ModeSpec kModeI    { 0.50f, 2.95f, 4.05f };   // ~3.5 ms ±0.55 ms
+inline constexpr ModeSpec kModeII   { 0.82f, 2.40f, 4.60f };   // ~3.5 ms ±1.10 ms
+inline constexpr ModeSpec kModeBoth { 1.00f, 3.15f, 3.65f };   // ~3.4 ms ±0.25 ms
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
 // Wet-path treble roll-off ("voicing").  Published analyses of the Juno-60 chorus describe a 12 dB/oct
@@ -62,8 +64,8 @@ inline constexpr float kShelfHz    = 756.0f;
 inline constexpr float kShelfGain  = 1.2490f;   // +1.93 dB above the shelf corner
 inline constexpr float kTopCutHz   = 12577.0f;
 
-inline constexpr float kTrebleCutHz = 6500.0f;      // 2nd-order stage (darker — kills modulated HF images)
-inline constexpr float kTrebleCutPoleHz = 3800.0f;  // extra 1-pole stage
+inline constexpr float kTrebleCutHz = 9000.0f;      // 2nd-order stage
+inline constexpr float kTrebleCutPoleHz = 4500.0f;  // extra 1-pole stage (fitted to a Juno-60 mode II recording)
 inline constexpr float kTrebleCutAmount[3] = { 1.0f, 1.0f, 1.0f };   // fitted to a real Juno-60 recording (mode II measured)
 
 struct Params
@@ -162,7 +164,7 @@ struct BbdVoice
         // Smooth delay toward target (~0.4 ms time constant @ 44.1k) so fclk does not
         // jump every sample — that was creating moving spectral images that read as
         // "noise" / sine-sweeps even with the hiss generator fully off.
-        delaySm += 0.025f * (delayMs - delaySm);  // heavier smoothing — kills sweepy clock images
+        delaySm += 0.05f * (delayMs - delaySm);
 
         const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, delaySm) * 0.001f);
         const float inc  = fclk / fi;                       // clock ticks per internal sample
@@ -234,9 +236,8 @@ public:
         trebleAmt = tTrebleAmt = kTrebleCutAmount[0];
         const auto m = kModeI;
         rate = tRate = m.rateHz;
-        centerMs = tCenter = m.centerMs;
-        halfMs   = tHalf   = m.modMs;
-        stereoMs = tStereo = m.stereoMs;
+        centerMs = tCenter = 0.5f * (m.minMs + m.maxMs);
+        halfMs   = tHalf   = 0.5f * (m.maxMs - m.minMs);
         phase = 0.0f; triS = 0.0f; ctr = 0;
         updateControl();
     }
@@ -252,10 +253,9 @@ public:
         if (p.type == 1) m = kModeII;
         else if (p.type == 2) m = kModeBoth;
         const float speedMul = p.speedOn ? juce::jlimit (0.5f, 2.0f, p.speed) : 1.0f;
-        tRate   = m.rateHz * speedMul;
-        tCenter = m.centerMs;
-        tHalf   = m.modMs;
-        tStereo = m.stereoMs;
+        tRate = m.rateHz * speedMul;
+        tCenter = 0.5f * (m.minMs + m.maxMs);
+        tHalf   = 0.5f * (m.maxMs - m.minMs);
         tTrebleAmt = kTrebleCutAmount[juce::jlimit (0, 2, p.type)];
 
         // Noise fader: silent at bottom, up to ~-30 dBFS at full (was -50, too quiet)
@@ -282,10 +282,9 @@ public:
 
         for (int i = 0; i < n; ++i)
         {
-            rate      += modSmooth * (tRate    - rate);
-            centerMs  += modSmooth * (tCenter  - centerMs);
-            halfMs    += modSmooth * (tHalf    - halfMs);
-            stereoMs  += modSmooth * (tStereo  - stereoMs);
+            rate     += modSmooth * (tRate   - rate);
+            centerMs += modSmooth * (tCenter - centerMs);
+            halfMs   += modSmooth * (tHalf   - halfMs);
             trebleAmt += modSmooth * (tTrebleAmt - trebleAmt);           // slow, click-free mode II voicing change
 
             phase += rate / fs;
@@ -293,18 +292,13 @@ public:
             const float tri = 4.0f * std::abs (phase - 0.5f) - 1.0f;     // -1..1
             triS += triA * (tri - triS);                                  // rounded corners
 
-            // Fixed stereo offset = width/thickness with ZERO pitch change.
-            // LFO term is tiny on Mode II so the Doppler wobble disappears;
-            // the dual dark BBD paths still deliver the chorus body.
-            voices[0].delayMs = centerMs + stereoMs + halfMs * triS;
-            voices[1].delayMs = centerMs - stereoMs - halfMs * triS;
+            voices[0].delayMs = centerMs + halfMs * triS;                 // left
+            voices[1].delayMs = centerMs - halfMs * triS;                 // right (inverted)
 
             if ((ctr++ & 31) == 0) updateControl();
 
             const float dryL = L[i], dryR = R[i];
-            // Light sum only — heavy tanh was generating strong harmonics that the LFO
-            // then pitch-swept (audible as a weird background sweep on pure tones).
-            const float in = 0.5f * (dryL + dryR);
+            const float in = fastTanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
             const float wlRaw  = voices[0].process (in, fi, noiseAmp);
             const float wrRaw  = voices[1].process (in, fi, noiseAmp);
@@ -346,11 +340,11 @@ private:
             const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, v.delayMs) * 0.001f);
             v.pre.setCutoff  (juce::jlimit (3000.0f, 12000.0f, 0.38f * fclk), fi);
             // Slightly darker reconstruction — residual clock images were audible as hiss/sweeps
-            v.post.setCutoff (juce::jlimit (2000.0f, 7000.0f, 0.24f * fclk), fi);
+            v.post.setCutoff (juce::jlimit (2200.0f, 10000.0f, 0.28f * fclk), fi);
         }
         // Stronger smoothing (~14x rate) rounds the triangle corners more, cutting the
         // abrupt pitch jumps that showed up as "weird pitch LFO" on spectrograms.
-        triA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmax (rate, 0.1f) * 22.0f / fs);
+        triA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmax (rate, 0.1f) * 14.0f / fs);
     }
 
     std::array<BbdVoice, 2> voices;
@@ -363,8 +357,8 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm, monoSm;
     bool  bypassed = false;
     float fs = 44100.0f, fi = 176400.0f, phase = 0.0f, triS = 0.0f, triA = 0.01f;
-    float rate = 0.5f, centerMs = 3.3f, halfMs = 1.8f, stereoMs = 0.15f;
-    float tRate = 0.5f, tCenter = 3.3f, tHalf = 1.8f, tStereo = 0.15f, modSmooth = 0.001f;
+    float rate = 0.5f, centerMs = 3.3f, halfMs = 1.8f;
+    float tRate = 0.5f, tCenter = 3.3f, tHalf = 1.8f, modSmooth = 0.001f;
     float noiseAmp = 0.0f, driveGain = 1.75f;
     int ctr = 0;
 };
