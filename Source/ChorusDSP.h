@@ -72,6 +72,8 @@ struct Params
     float noise = 0.0f;      // 0..1  -> -90 .. -60 dBFS hiss
     float outputDb = 0.0f;
     bool  mono = false;      // false = stereo (default), true = both outputs share one BBD
+    float speed = 1.0f;      // LFO rate multiplier 0.5 .. 2.0 (0.1 steps)
+    bool  speedOn = true;    // when false, speed is forced to 1.0x (slider position kept)
 };
 
 // 3 cascaded one-poles (~18 dB/oct); cutoff compensated to be the -3 dB point
@@ -236,7 +238,10 @@ public:
         ModeSpec m = kModeI;
         if (p.type == 1) m = kModeII;
         else if (p.type == 2) m = kModeBoth;
-        tRate = m.rateHz; tCenter = 0.5f * (m.minMs + m.maxMs); tHalf = 0.5f * (m.maxMs - m.minMs);
+        const float speedMul = p.speedOn ? juce::jlimit (0.5f, 2.0f, p.speed) : 1.0f;
+        tRate = m.rateHz * speedMul;
+        tCenter = 0.5f * (m.minMs + m.maxMs);
+        tHalf   = 0.5f * (m.maxMs - m.minMs);
         tTrebleAmt = kTrebleCutAmount[juce::jlimit (0, 2, p.type)];
 
         noiseAmp  = (p.noise < 0.02f) ? 0.0f                      // fader at minimum = truly silent
@@ -286,14 +291,19 @@ public:
             const float wl  = wlRaw + trebleAmt * (wetLp[0].process (onePole (0, wlRaw)) - wlRaw);
             const float wr0 = wrRaw + trebleAmt * (wetLp[1].process (onePole (1, wrRaw)) - wrRaw);
             const float monoSmV = monoSm.getNextValue();
+            const float mix  = mixSm.getNextValue();
+            // Measured: the real Juno-60 chorus-only level is flat from 0-50% mix and rises ~2.5 dB (gain + upper-mid
+            // shelf) towards 100% wet, so the fitted level correction is scaled in with the mix above 50%.
+            const float amt = juce::jlimit (0.0f, 1.0f, (mix - 0.5f) * 2.0f);
+            curShelf = 1.0f + amt * (kShelfGain - 1.0f);
+            curGain  = 1.0070f + amt * (kWetGain - 1.0070f);     // +0.06 dB at/below 50% (fits the 50% recording)
             const float wl1 = voiceCorrect (0, wl);
             const float wr1 = voiceCorrect (1, wr0 + monoSmV * (wl - wr0));   // mono: right follows left
 
             const float en   = wetEn.getNextValue();
-            const float mix  = mixSm.getNextValue();
             const float og   = outSm.getNextValue();
             const float dryG = 1.0f + en * (juce::jmin (1.0f, 2.0f * (1.0f - mix)) - 1.0f);
-            const float wetG = en * juce::jmin (1.0f, 2.0f * mix) * kWetGain;
+            const float wetG = en * juce::jmin (1.0f, 2.0f * mix) * curGain;
 
             L[i] = (dryL * dryG + wl1 * wetG) * og;
             R[i] = (dryR * dryG + wr1 * wetG) * og;
@@ -304,7 +314,7 @@ private:
     float voiceCorrect (int c, float x)
     {
         shelfLp[c] += shelfA * (x - shelfLp[c]);
-        const float y = shelfLp[c] + kShelfGain * (x - shelfLp[c]);
+        const float y = shelfLp[c] + curShelf * (x - shelfLp[c]);
         return topB[(size_t) c].process (topA[(size_t) c].process (y));
     }
     float onePole (int c, float x) { pole[c] += poleA * (x - pole[c]); poleB[c] += poleBA * (pole[c] - poleB[c]); return poleB[c]; }
@@ -322,6 +332,7 @@ private:
     std::array<BbdVoice, 2> voices;
     std::array<Biquad, 2>   wetLp;
     std::array<Biquad, 2>   topA, topB;            // 4th-order top-end cut, per channel
+    float curShelf = 1.0f, curGain = 1.0f;
     float shelfLp[2] = { 0.0f, 0.0f }, shelfA = 0.1f;
     float pole[2] = { 0.0f, 0.0f }, poleB[2] = { 0.0f, 0.0f }, poleA = 0.5f, poleBA = 0.5f;                 // wet-path treble roll-off, one per channel
     float trebleAmt = 0.0f, tTrebleAmt = 0.0f;

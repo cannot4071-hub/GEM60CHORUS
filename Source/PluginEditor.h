@@ -20,6 +20,8 @@ private:
     BBD60Processor& proc;
     gemui::Panel panel;
     gemui::Fader noiseF, mixF, levelF;
+    gemui::SpeedFader speedF;
+    gemui::SpeedToggle speedToggle;
     gemui::TypeButton tbI, tbII, tbBoth, tbMono;
     gemui::PowerSwitch power;
     gemui::MenuButton menuBtn;
@@ -28,7 +30,7 @@ private:
     bool levelOn = false;
     void applyLevel (bool on);
     bool monoOn = false;
-    juce::ParameterAttachment typeAtt, onAtt, monoAtt, levelAtt;
+    juce::ParameterAttachment typeAtt, onAtt, monoAtt, levelAtt, speedOnAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BBD60Editor)
 };

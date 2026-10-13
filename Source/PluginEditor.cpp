@@ -15,6 +15,7 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
       noiseF (*p.apvts.getParameter ("noise")),
       mixF   (*p.apvts.getParameter ("mix")),
       levelF (*p.apvts.getParameter ("out")),
+      speedF (*p.apvts.getParameter ("speed")),
       tbI    ("I",    juce::Colour (0xffe9dfc4)),
       tbII   ("II",   juce::Colour (0xffe8c84a)),
       tbBoth ("I+II", juce::Colour (0xffe58a1f)),
@@ -22,12 +23,20 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
       typeAtt (*p.apvts.getParameter ("type"), [this] (float v) { updateType ((int) std::lround (v)); }, nullptr),
       onAtt   (*p.apvts.getParameter ("on"),   [this] (float v) { power.setOn (v > 0.5f); }, nullptr),
       monoAtt (*p.apvts.getParameter ("mono"), [this] (float v) { monoOn = v > 0.5f; tbMono.setSelected (monoOn); }, nullptr),
-      levelAtt (*p.apvts.getParameter ("level"), [this] (float v) { applyLevel (v > 0.5f); }, nullptr)
+      levelAtt (*p.apvts.getParameter ("level"), [this] (float v) { applyLevel (v > 0.5f); }, nullptr),
+      speedOnAtt (*p.apvts.getParameter ("speedOn"),
+                  [this] (float v)
+                  {
+                      const bool on = v > 0.5f;
+                      speedToggle.setOn (on);
+                      speedF.setEnabled (on);
+                  }, nullptr)
 {
     setOpaque (true);
     addAndMakeVisible (panel);
     panel.setBufferedToImage (true);          // static art is cached: cheap repaints, important under Wine
     addAndMakeVisible (noiseF);  addAndMakeVisible (mixF);   addAndMakeVisible (levelF);
+    addAndMakeVisible (speedF);  addAndMakeVisible (speedToggle);
     addAndMakeVisible (tbI);     addAndMakeVisible (tbII);   addAndMakeVisible (tbBoth);
     addAndMakeVisible (tbMono);
     addAndMakeVisible (power);   addAndMakeVisible (menuBtn);
@@ -40,11 +49,13 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
     power.onChange = [this] (bool b) { onAtt.setValueAsCompleteGesture (b ? 1.0f : 0.0f); };
     menuBtn.onClick = [this] { showScaleMenu(); };
     levelBtn.onClick = [this] { levelAtt.setValueAsCompleteGesture (levelOn ? 0.0f : 1.0f); };
+    speedToggle.onChange = [this] (bool b) { speedOnAtt.setValueAsCompleteGesture (b ? 1.0f : 0.0f); };
 
     typeAtt.sendInitialUpdate();
     onAtt.sendInitialUpdate();
     monoAtt.sendInitialUpdate();
     levelAtt.sendInitialUpdate();
+    speedOnAtt.sendInitialUpdate();
 
     setResizable (false, false);
     const float s = (float) getScalePercent() * 0.01f;
@@ -80,11 +91,18 @@ void BBD60Editor::resized()
     place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
     place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
     place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
-    const float bw = 52.0f, bh = bw * 86.0f / 64.0f;
-    place (tbI,    202.0f, 196.0f, bw, bh);
-    place (tbII,   262.0f, 196.0f, bw, bh);
-    place (tbBoth, 322.0f, 196.0f, bw, bh);
-    place (tbMono, 382.0f, 196.0f, bw, bh);
+
+    // TYPE buttons reduced height (base 56 instead of ~70)
+    const float bw = 52.0f, bh = bw * 56.0f / 64.0f;
+    place (tbI,    202.0f, 180.0f, bw, bh);
+    place (tbII,   262.0f, 180.0f, bw, bh);
+    place (tbBoth, 322.0f, 180.0f, bw, bh);
+    place (tbMono, 382.0f, 180.0f, bw, bh);
+
+    // SPEED fader + toggle under TYPE buttons
+    place (speedF,      250.0f, 235.0f, 48.0f, 70.0f);
+    place (speedToggle, 310.0f, 250.0f, 28.0f, 40.0f);
+
     place (power,  404.0f, 66.0f, 36.0f, 56.0f);
     place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
     place (levelBtn, 87.0f, 260.0f, 46.0f, 24.0f);

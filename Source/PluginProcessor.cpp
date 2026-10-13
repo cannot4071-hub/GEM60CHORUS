@@ -17,6 +17,10 @@ APVTS::ParameterLayout BBD60Processor::createLayout()
                  juce::NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f));
     p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mono", 1 }, "Mono", false));
     p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "level", 1 }, "Level Section", false));
+    // Speed: 0.5x .. 2.0x in exact 0.1 steps, default 1.0x
+    p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "speed", 1 }, "Speed",
+                 juce::NormalisableRange<float> (0.5f, 2.0f, 0.1f), 1.0f));
+    p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "speedOn", 1 }, "Speed On", true));
     return { p.begin(), p.end() };
 }
 
@@ -26,12 +30,14 @@ BBD60Processor::BBD60Processor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
-    pOn    = apvts.getRawParameterValue ("on");
-    pType  = apvts.getRawParameterValue ("type");
-    pMix   = apvts.getRawParameterValue ("mix");
-    pNoise = apvts.getRawParameterValue ("noise");
-    pOut   = apvts.getRawParameterValue ("out");
-    pMono  = apvts.getRawParameterValue ("mono");
+    pOn      = apvts.getRawParameterValue ("on");
+    pType    = apvts.getRawParameterValue ("type");
+    pMix     = apvts.getRawParameterValue ("mix");
+    pNoise   = apvts.getRawParameterValue ("noise");
+    pOut     = apvts.getRawParameterValue ("out");
+    pMono    = apvts.getRawParameterValue ("mono");
+    pSpeed   = apvts.getRawParameterValue ("speed");
+    pSpeedOn = apvts.getRawParameterValue ("speedOn");
 }
 
 void BBD60Processor::prepareToPlay (double sr, int)
@@ -61,6 +67,8 @@ void BBD60Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     p.noise    = pNoise->load();
     p.outputDb = pOut->load();
     p.mono     = pMono->load() > 0.5f;
+    p.speed    = pSpeed->load();
+    p.speedOn  = pSpeedOn->load() > 0.5f;
     engine.setParams (p);
 
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);

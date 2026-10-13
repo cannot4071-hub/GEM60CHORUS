@@ -94,6 +94,11 @@ protected:
         g.setColour (red);  g.fillRect (40.0f, 292.0f, 140.0f, 9.0f);
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
+        // SPEED label under TYPE buttons (always visible)
+        label (g, "SPEED", 196.0f, 250.0f, 120.0f, juce::Justification::centred, 11.0f);
+        label (g, "0.5x",  196.0f, 268.0f, 40.0f, juce::Justification::centred, 10.0f);
+        label (g, "2x",    300.0f, 268.0f, 40.0f, juce::Justification::centred, 10.0f);
+
         if (! showBottom) return;
         header (g, 40.0f, 316.0f, 140.0f, "NOISE",  cream, dark);
         header (g, 196.0f, 316.0f, 244.0f, "OUTPUT", blue, juce::Colours::white);
@@ -158,6 +163,7 @@ protected:
             g.drawLine (40.0f, y, major ? 56.0f : 51.0f, y, 1.0f);
         }
 
+        // Thumb: same size for MIX and LEVEL (36 x 16)
         const float ty = 14.0f + (1.0f - n) * 122.0f;
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffdcdcdc), 0.0f, ty - 8.0f,
                                                  juce::Colour (0xff767676), 0.0f, ty + 8.0f, false));
@@ -173,11 +179,144 @@ private:
     juce::ParameterAttachment att;
 };
 
-// ---------------------------------------------------------------- type button + LED
+// ---------------------------------------------------------------- compact vertical speed fader (0.5 .. 2.0)
+class SpeedFader : public ScaledComponent
+{
+public:
+    explicit SpeedFader (juce::RangedAudioParameter& p)
+        : ScaledComponent (48.0f, 70.0f), param (p),
+          att (p, [this] (float v) { value = v; repaint(); }, nullptr)
+    {
+        att.sendInitialUpdate();
+    }
+
+    void setEnabled (bool e)
+    {
+        if (e != enabled)
+        {
+            enabled = e;
+            setInterceptsMouseClicks (e, e);
+            repaint();
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! enabled) return;
+        att.beginGesture();
+        setFromY (e.position.y / k());
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! enabled) return;
+        setFromY (e.position.y / k());
+    }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (! enabled) return;
+        att.endGesture();
+    }
+    void mouseDoubleClick (const juce::MouseEvent&) override
+    {
+        if (! enabled) return;
+        att.setValueAsCompleteGesture (param.convertFrom0to1 (param.getDefaultValue()));
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        if (! enabled) return;
+        // step by 0.1 via the parameter's quantised range
+        const float step = w.deltaY > 0 ? 0.1f : -0.1f;
+        const float cur = value;
+        const float next = juce::jlimit (0.5f, 2.0f, cur + step);
+        att.setValueAsCompleteGesture (next);
+    }
+
+protected:
+    void setFromY (float y)
+    {
+        // track from y=6 to y=64 (58 px travel)
+        const float n = juce::jlimit (0.0f, 1.0f, 1.0f - (y - 6.0f) / 58.0f);
+        att.setValueAsPartOfGesture (param.convertFrom0to1 (n));
+    }
+
+    void draw (juce::Graphics& g) override
+    {
+        const float n = param.convertTo0to1 (value);
+        const float darkMul = enabled ? 1.0f : 0.5f;
+
+        auto col = [darkMul] (juce::Colour c) { return c.withMultipliedBrightness (darkMul); };
+
+        g.setColour (col (juce::Colour (0xff050505)));
+        g.fillRoundedRectangle (21.0f, 4.0f, 6.0f, 62.0f, 2.5f);
+        g.setColour (col (juce::Colour (0xff3c3c3c)));
+        g.drawRoundedRectangle (21.0f, 4.0f, 6.0f, 62.0f, 2.5f, 0.8f);
+
+        // 0.5, 1.0, 1.5, 2.0 tick marks
+        for (int i = 0; i <= 3; ++i)
+        {
+            const float y = 6.0f + (float) i * (58.0f / 3.0f);
+            g.setColour (col (juce::Colours::white.withAlpha (i == 1 || i == 3 ? 0.95f : 0.55f)));
+            g.drawLine (6.0f, y, 16.0f, y, 1.0f);
+            g.drawLine (32.0f, y, 42.0f, y, 1.0f);
+        }
+
+        const float ty = 6.0f + (1.0f - n) * 58.0f;
+        g.setGradientFill (juce::ColourGradient (col (juce::Colour (0xffdcdcdc)), 0.0f, ty - 6.0f,
+                                                 col (juce::Colour (0xff767676)), 0.0f, ty + 6.0f, false));
+        g.fillRoundedRectangle (10.0f, ty - 6.0f, 28.0f, 12.0f, 2.0f);
+        g.setColour (col (juce::Colours::black));
+        g.drawRoundedRectangle (10.0f, ty - 6.0f, 28.0f, 12.0f, 2.0f, 1.0f);
+        g.fillRect (12.0f, ty - 1.0f, 24.0f, 2.0f);
+    }
+
+private:
+    juce::RangedAudioParameter& param;
+    float value = 1.0f;
+    bool enabled = true;
+    juce::ParameterAttachment att;
+};
+
+// ---------------------------------------------------------------- small ON/OFF toggle for speed (right of speed fader)
+class SpeedToggle : public ScaledComponent
+{
+public:
+    SpeedToggle() : ScaledComponent (28.0f, 40.0f) {}
+    std::function<void (bool)> onChange;
+
+    void setOn (bool b) { if (b != on) { on = b; repaint(); } }
+    bool isOn() const { return on; }
+    void mouseDown (const juce::MouseEvent&) override { if (onChange) onChange (! on); }
+
+protected:
+    void draw (juce::Graphics& g) override
+    {
+        // mini lever style matching the main power switch
+        g.setColour (juce::Colour (0xff0a0a0a));
+        g.fillRoundedRectangle (3.0f, 1.0f, 22.0f, 38.0f, 4.0f);
+        g.setColour (juce::Colour (0xff6a6a6a));
+        g.drawRoundedRectangle (3.0f, 1.0f, 22.0f, 38.0f, 4.0f, 1.2f);
+
+        const float y = on ? 10.0f : 30.0f;
+        g.setColour (juce::Colour (0xffbfbfbf));
+        g.fillEllipse (7.0f, y - 5.0f, 14.0f, 14.0f);
+        g.setColour (juce::Colour (0xff888888));
+        g.drawEllipse (7.0f, y - 5.0f, 14.0f, 14.0f, 1.0f);
+
+        // tiny ON/OFF text
+        g.setFont (juce::Font (8.0f, juce::Font::bold));
+        g.setColour (juce::Colours::white.withAlpha (0.7f));
+        g.drawText (on ? "ON" : "OFF", 0, on ? 26 : 2, 28, 10, juce::Justification::centred);
+    }
+
+private:
+    bool on = true;
+};
+
+// ---------------------------------------------------------------- type button + LED  (reduced height to free space for SPEED)
 class TypeButton : public ScaledComponent
 {
 public:
-    TypeButton (const juce::String& t, juce::Colour c) : ScaledComponent (64.0f, 86.0f), text (t), cap (c) {}
+    TypeButton (const juce::String& t, juce::Colour c) : ScaledComponent (64.0f, 56.0f), text (t), cap (c) {}
     std::function<void()> onClick;
 
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
@@ -187,21 +326,21 @@ protected:
     void draw (juce::Graphics& g) override
     {
         g.setColour (juce::Colours::white);
-        g.setFont (juce::Font (14.0f, juce::Font::bold));
-        g.drawText (text, 0, 0, 64, 14, juce::Justification::centred);
+        g.setFont (juce::Font (13.0f, juce::Font::bold));
+        g.drawText (text, 0, 0, 64, 12, juce::Justification::centred);
 
-        if (selected) { g.setColour (juce::Colour (0xffff3b30).withAlpha (0.30f)); g.fillEllipse (21.0f, 13.0f, 22.0f, 22.0f); }
+        if (selected) { g.setColour (juce::Colour (0xffff3b30).withAlpha (0.30f)); g.fillEllipse (21.0f, 11.0f, 22.0f, 22.0f); }
         g.setColour (selected ? juce::Colour (0xffff4a3d) : juce::Colour (0xff5a1410));
-        g.fillEllipse (27.0f, 19.0f, 10.0f, 10.0f);
+        g.fillEllipse (27.0f, 17.0f, 10.0f, 10.0f);
         g.setColour (juce::Colours::black);
-        g.drawEllipse (27.0f, 19.0f, 10.0f, 10.0f, 1.0f);
+        g.drawEllipse (27.0f, 17.0f, 10.0f, 10.0f, 1.0f);
 
-        const float top = selected ? 42.0f : 38.0f;                // pressed buttons sit lower
+        const float top = selected ? 34.0f : 30.0f;                // pressed buttons sit lower
         g.setColour (juce::Colours::black);
-        g.fillRoundedRectangle (1.0f, 36.0f, 62.0f, 50.0f, 3.0f);
+        g.fillRoundedRectangle (1.0f, 28.0f, 62.0f, 28.0f, 3.0f);
         g.setGradientFill (juce::ColourGradient (cap.brighter (0.25f), 0.0f, top,
-                                                 cap.darker (selected ? 0.35f : 0.1f), 0.0f, 84.0f, false));
-        g.fillRoundedRectangle (4.0f, top, 56.0f, 84.0f - top, 3.0f);
+                                                 cap.darker (selected ? 0.35f : 0.1f), 0.0f, 54.0f, false));
+        g.fillRoundedRectangle (4.0f, top, 56.0f, 54.0f - top, 3.0f);
     }
 
 private:
@@ -229,6 +368,10 @@ protected:
         g.drawRoundedRectangle (4.0f, 2.0f, 28.0f, 52.0f, 5.0f, 1.5f);
         const float y = on ? 12.0f : 44.0f;
         g.setColour (juce::Colour (0xffbfbfbf));
+        g.fillEllipse (13.0f, y - 5.0f, 10.0f, 10.0f);
+        g.setColour (juce::Colour (0xff888888));
+        g.drawEllipse (13.0f, y - 5.0f, 10.0f, 10.0f, 1.0f);
+        g.setColour (juce::Colour (0xffd0d0d0));
         g.drawLine (18.0f, 28.0f, 18.0f, y, 7.0f);
         g.setColour (juce::Colour (0xffe8e8e8));
         g.fillEllipse (13.0f, y - 5.0f, 10.0f, 10.0f);
