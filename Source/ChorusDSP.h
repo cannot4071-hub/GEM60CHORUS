@@ -61,19 +61,48 @@ struct Lowpass3
     }
 };
 
+// RBJ biquad low-pass (used as the anti-alias filter before going back to host rate)
+struct Biquad
+{
+    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    void reset() { z1 = z2 = 0.0f; }
+    void setLowpass (float fc, float fs, float q)
+    {
+        const float w = juce::MathConstants<float>::twoPi * fc / fs;
+        const float cw = std::cos (w), alpha = std::sin (w) / (2.0f * q);
+        const float a0 = 1.0f + alpha;
+        b0 = (1.0f - cw) * 0.5f / a0;  b1 = (1.0f - cw) / a0;  b2 = b0;
+        a1 = -2.0f * cw / a0;          a2 = (1.0f - alpha) / a0;
+    }
+    float process (float x)
+    {
+        const float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+inline constexpr int kOversample = 4;
+
+// One BBD line. Runs at kOversample x host rate so the clock-rate staircase and
+// its images are removed by the reconstruction filter BEFORE going back down to
+// the host rate (otherwise the images fold back as sweeping whistles).
 struct BbdVoice
 {
     std::array<float, kBbdFifo> fifo {};
     int   idx = 0;
-    float held = 0.0f, prevIn = 0.0f, clkPhase = 0.0f;
+    float held = 0.0f, prevU = 0.0f, prevHost = 0.0f, clkPhase = 0.0f;
     Lowpass3 pre, post;
-    float delayMs = 3.0f;
+    Biquad   dec1, dec2;
+    float    delayMs = 3.0f;
     uint32_t seed = 0x1234567u;
 
     void reset()
     {
-        fifo.fill (0.0f); idx = 0; held = prevIn = clkPhase = 0.0f;
-        pre.reset(); post.reset();
+        fifo.fill (0.0f); idx = 0;
+        held = prevU = prevHost = clkPhase = 0.0f;
+        pre.reset(); post.reset(); dec1.reset(); dec2.reset();
     }
 
     float noise()
@@ -82,31 +111,34 @@ struct BbdVoice
         return (float) (int32_t) seed * (1.0f / 2147483648.0f);
     }
 
-    // one host-rate sample in -> one host-rate sample out
-    float process (float x, float fs, float noiseAmp)
+    // one host-rate sample in -> one host-rate sample out; fi = internal rate
+    float process (float x, float fi, float noiseAmp)
     {
-        const float in   = pre.process (x);
         const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, delayMs) * 0.001f);
-        const float inc  = fclk / fs;                 // clock ticks per host sample
-        float acc = 0.0f, pos = 0.0f;
+        const float inc  = fclk / fi;                       // clock ticks per internal sample
+        float out = 0.0f;
 
-        clkPhase += inc;
-        while (clkPhase >= 1.0f)
+        for (int j = 0; j < kOversample; ++j)
         {
-            clkPhase -= 1.0f;
-            const float tau = juce::jlimit (0.0f, 1.0f, 1.0f - clkPhase / inc);  // tick time in this sample
-            const float s   = prevIn + (in - prevIn) * tau;                      // input sampled at the tick
-            acc  += held * (tau - pos);                                          // integrate the staircase
-            pos   = tau;
-            held  = fifo[(size_t) idx];                                          // oldest bucket -> output
-            fifo[(size_t) idx] = s;                                              // newest sample in
-            if (++idx >= kBbdFifo) idx = 0;
-        }
-        acc += held * (1.0f - pos);
-        prevIn = in;
+            const float t = (float) (j + 1) / (float) kOversample;
+            const float u = pre.process (prevHost + (x - prevHost) * t);
 
-        acc += noiseAmp * noise();
-        return post.process (acc);
+            clkPhase += inc;
+            while (clkPhase >= 1.0f)
+            {
+                clkPhase -= 1.0f;
+                const float tau = juce::jlimit (0.0f, 1.0f, 1.0f - clkPhase / inc);
+                held = fifo[(size_t) idx];                               // oldest bucket -> output
+                fifo[(size_t) idx] = prevU + (u - prevU) * tau;          // newest sample in
+                if (++idx >= kBbdFifo) idx = 0;
+            }
+            prevU = u;
+
+            const float y = post.process (held + noiseAmp * noise());
+            out = dec2.process (dec1.process (y));
+        }
+        prevHost = x;
+        return out;
     }
 };
 
@@ -116,7 +148,14 @@ public:
     void prepare (double sampleRate)
     {
         fs = (float) sampleRate;
-        voices[0].reset(); voices[1].reset();
+        fi = fs * (float) kOversample;
+        for (auto& v : voices)
+        {
+            v.reset();
+            v.dec1.setLowpass (0.42f * fs, fi, 0.5412f);     // 4th-order Butterworth anti-alias
+            v.dec2.setLowpass (0.42f * fs, fi, 1.3066f);
+        }
+        bypassed = false;
         voices[0].seed = 0x1234567u; voices[1].seed = 0x9e3779b9u;
         modSmooth = 1.0f - std::exp (-1.0f / (0.12f * fs));      // slow, click-free mode changes
         wetEn.reset (sampleRate, 0.03); wetEn.setCurrentAndTargetValue (0.0f);
@@ -141,12 +180,27 @@ public:
         else if (p.type == 2) m = kModeBoth;
         tRate = m.rateHz; tCenter = 0.5f * (m.minMs + m.maxMs); tHalf = 0.5f * (m.maxMs - m.minMs);
 
-        noiseAmp  = juce::Decibels::decibelsToGain (-90.0f + 30.0f * p.noise);
+        noiseAmp  = (p.noise < 0.02f) ? 0.0f                      // fader at minimum = truly silent
+                                      : juce::Decibels::decibelsToGain (-90.0f + 30.0f * p.noise);
         driveGain = 1.75f;
     }
 
     void process (float* L, float* R, int n)
     {
+        // Chorus OFF (and fade finished): true bypass, nothing from the BBD path reaches the output
+        if (wetEn.getTargetValue() == 0.0f && ! wetEn.isSmoothing())
+        {
+            if (! bypassed) { for (auto& v : voices) v.reset(); bypassed = true; }
+            for (int i = 0; i < n; ++i)
+            {
+                mixSm.getNextValue();
+                const float og = outSm.getNextValue();
+                L[i] *= og;  R[i] *= og;
+            }
+            return;
+        }
+        bypassed = false;
+
         for (int i = 0; i < n; ++i)
         {
             rate     += modSmooth * (tRate   - rate);
@@ -166,8 +220,8 @@ public:
             const float dryL = L[i], dryR = R[i];
             const float in = std::tanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
-            const float wl = voices[0].process (in, fs, noiseAmp);
-            const float wr = voices[1].process (in, fs, noiseAmp);
+            const float wl = voices[0].process (in, fi, noiseAmp);
+            const float wr = voices[1].process (in, fi, noiseAmp);
 
             const float en   = wetEn.getNextValue();
             const float mix  = mixSm.getNextValue();
@@ -186,15 +240,16 @@ private:
         for (auto& v : voices)
         {
             const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, v.delayMs) * 0.001f);
-            v.pre.setCutoff  (juce::jlimit (3000.0f, 12500.0f, 0.40f * fclk), fs);
-            v.post.setCutoff (juce::jlimit (2500.0f, 12000.0f, 0.32f * fclk), fs);
+            v.pre.setCutoff  (juce::jlimit (3000.0f, 12500.0f, 0.40f * fclk), fi);
+            v.post.setCutoff (juce::jlimit (2500.0f, 12000.0f, 0.32f * fclk), fi);
         }
         triA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmax (rate, 0.1f) * 6.0f / fs);
     }
 
     std::array<BbdVoice, 2> voices;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm;
-    float fs = 44100.0f, phase = 0.0f, triS = 0.0f, triA = 0.01f;
+    bool  bypassed = false;
+    float fs = 44100.0f, fi = 176400.0f, phase = 0.0f, triS = 0.0f, triA = 0.01f;
     float rate = 0.5f, centerMs = 3.3f, halfMs = 1.8f;
     float tRate = 0.5f, tCenter = 3.3f, tHalf = 1.8f, modSmooth = 0.001f;
     float noiseAmp = 0.0f, driveGain = 1.75f;
