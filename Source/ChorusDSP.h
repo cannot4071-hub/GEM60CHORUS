@@ -51,6 +51,11 @@ inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 //                  Mode II gets the full cut; I and I+II are unchanged (bit-identical to before).
 //                  Tune by ear, or measure with tools/measure_wet.cpp + tools/analyze.py and compare
 //                  against a recording of the hardware / your reference plugin.
+// Wet level trim: measured on mono + stereo mode II recordings of a real Juno-60 chorus, the wet
+// signal sat ~2.3 dB above where this engine put it at 250 Hz (dry path level already matched).
+inline constexpr float kWetTrimMono   = 1.3032f;   // +2.3 dB (mono recordings: Juno wet = dry, GEM was 2.3 dB low)
+inline constexpr float kWetTrimStereo = 1.6960f;   // +4.6 dB (stereo recordings: Juno wet sits 2 dB above dry, GEM was 2.6 dB below)
+
 inline constexpr float kTrebleCutHz = 9000.0f;      // 2nd-order stage
 inline constexpr float kTrebleCutPoleHz = 4500.0f;  // extra 1-pole stage (fitted to a Juno-60 mode II recording)
 inline constexpr float kTrebleCutAmount[3] = { 1.0f, 1.0f, 1.0f };   // fitted to a real Juno-60 recording (mode II measured)
@@ -268,13 +273,14 @@ public:
             // wet-only treble roll-off (filters always run so their state stays continuous)
             const float wl  = wlRaw + trebleAmt * (wetLp[0].process (onePole (0, wlRaw)) - wlRaw);
             const float wr0 = wrRaw + trebleAmt * (wetLp[1].process (onePole (1, wrRaw)) - wrRaw);
-            const float wr = wr0 + monoSm.getNextValue() * (wl - wr0);   // mono: right follows left
+            const float monoSmV = monoSm.getNextValue();
+            const float wr = wr0 + monoSmV * (wl - wr0);   // mono: right follows left
 
             const float en   = wetEn.getNextValue();
             const float mix  = mixSm.getNextValue();
             const float og   = outSm.getNextValue();
             const float dryG = 1.0f + en * (juce::jmin (1.0f, 2.0f * (1.0f - mix)) - 1.0f);
-            const float wetG = en * juce::jmin (1.0f, 2.0f * mix);
+            const float wetG = en * juce::jmin (1.0f, 2.0f * mix) * (kWetTrimStereo + monoSmV * (kWetTrimMono - kWetTrimStereo));
 
             L[i] = (dryL * dryG + wl * wetG) * og;
             R[i] = (dryR * dryG + wr * wetG) * og;
