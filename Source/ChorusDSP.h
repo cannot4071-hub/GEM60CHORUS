@@ -51,8 +51,9 @@ inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 //                  Mode II gets the full cut; I and I+II are unchanged (bit-identical to before).
 //                  Tune by ear, or measure with tools/measure_wet.cpp + tools/analyze.py and compare
 //                  against a recording of the hardware / your reference plugin.
-inline constexpr float kTrebleCutHz = 8000.0f;
-inline constexpr float kTrebleCutAmount[3] = { 0.0f, 0.0f, 0.0f };   // no documented extra voicing -> disabled
+inline constexpr float kTrebleCutHz = 9000.0f;      // 2nd-order stage
+inline constexpr float kTrebleCutPoleHz = 4500.0f;  // extra 1-pole stage (fitted to a Juno-60 mode II recording)
+inline constexpr float kTrebleCutAmount[3] = { 1.0f, 1.0f, 1.0f };   // fitted to a real Juno-60 recording (mode II measured)
 
 struct Params
 {
@@ -196,6 +197,9 @@ public:
             b.reset();
             b.setLowpass (juce::jmin (kTrebleCutHz, 0.45f * fs), fs, 0.70710678f);   // Butterworth
         }
+        poleA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * kTrebleCutPoleHz / fs);
+        poleBA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 12500.0f / fs);
+        pole[0] = pole[1] = poleB[0] = poleB[1] = 0.0f;
         trebleAmt = tTrebleAmt = kTrebleCutAmount[0];
         const auto m = kModeI;
         rate = tRate = m.rateHz;
@@ -262,8 +266,8 @@ public:
             const float wlRaw  = voices[0].process (in, fi, noiseAmp);
             const float wrRaw  = voices[1].process (in, fi, noiseAmp);
             // wet-only treble roll-off (filters always run so their state stays continuous)
-            const float wl  = wlRaw + trebleAmt * (wetLp[0].process (wlRaw) - wlRaw);
-            const float wr0 = wrRaw + trebleAmt * (wetLp[1].process (wrRaw) - wrRaw);
+            const float wl  = wlRaw + trebleAmt * (wetLp[0].process (onePole (0, wlRaw)) - wlRaw);
+            const float wr0 = wrRaw + trebleAmt * (wetLp[1].process (onePole (1, wrRaw)) - wrRaw);
             const float wr = wr0 + monoSm.getNextValue() * (wl - wr0);   // mono: right follows left
 
             const float en   = wetEn.getNextValue();
@@ -278,6 +282,7 @@ public:
     }
 
 private:
+    float onePole (int c, float x) { pole[c] += poleA * (x - pole[c]); poleB[c] += poleBA * (pole[c] - poleB[c]); return poleB[c]; }
     void updateControl()
     {
         for (auto& v : voices)
@@ -290,7 +295,8 @@ private:
     }
 
     std::array<BbdVoice, 2> voices;
-    std::array<Biquad, 2>   wetLp;                 // wet-path treble roll-off, one per channel
+    std::array<Biquad, 2>   wetLp;
+    float pole[2] = { 0.0f, 0.0f }, poleB[2] = { 0.0f, 0.0f }, poleA = 0.5f, poleBA = 0.5f;                 // wet-path treble roll-off, one per channel
     float trebleAmt = 0.0f, tTrebleAmt = 0.0f;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm, monoSm;
     bool  bypassed = false;
