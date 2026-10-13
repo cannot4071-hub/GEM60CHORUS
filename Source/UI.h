@@ -95,9 +95,9 @@ protected:
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
         // SPEED label under TYPE buttons (always visible)
-        label (g, "SPEED", 196.0f, 248.0f, 50.0f, juce::Justification::centred, 11.0f);
-        label (g, "0.5x",  246.0f, 268.0f, 36.0f, juce::Justification::centred, 10.0f);
-        label (g, "2x",    370.0f, 268.0f, 30.0f, juce::Justification::centred, 10.0f);
+        label (g, "SPEED", 196.0f, 242.0f, 48.0f, juce::Justification::centred, 11.0f);
+        label (g, "0.5x",  246.0f, 272.0f, 36.0f, juce::Justification::centred, 10.0f);
+        label (g, "2x",    370.0f, 272.0f, 30.0f, juce::Justification::centred, 10.0f);
 
         if (! showBottom) return;
         header (g, 40.0f, 316.0f, 140.0f, "NOISE",  cream, dark);
@@ -307,11 +307,11 @@ private:
     bool on = true;
 };
 
-// ---------------------------------------------------------------- type button + LED  (reduced height to free space for SPEED)
+// ---------------------------------------------------------------- type button + LED  (compact height for SPEED bar)
 class TypeButton : public ScaledComponent
 {
 public:
-    TypeButton (const juce::String& t, juce::Colour c) : ScaledComponent (64.0f, 56.0f), text (t), cap (c) {}
+    TypeButton (const juce::String& t, juce::Colour c) : ScaledComponent (64.0f, 60.0f), text (t), cap (c) {}
     std::function<void()> onClick;
 
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
@@ -320,22 +320,38 @@ public:
 protected:
     void draw (juce::Graphics& g) override
     {
+        // label
         g.setColour (juce::Colours::white);
-        g.setFont (juce::Font (13.0f, juce::Font::bold));
+        g.setFont (juce::Font (12.0f, juce::Font::bold));
         g.drawText (text, 0, 0, 64, 12, juce::Justification::centred);
 
-        if (selected) { g.setColour (juce::Colour (0xffff3b30).withAlpha (0.30f)); g.fillEllipse (21.0f, 11.0f, 22.0f, 22.0f); }
+        // LED (glow + core)
+        if (selected)
+        {
+            g.setColour (juce::Colour (0xffff3b30).withAlpha (0.35f));
+            g.fillEllipse (20.0f, 12.0f, 24.0f, 24.0f);
+        }
         g.setColour (selected ? juce::Colour (0xffff4a3d) : juce::Colour (0xff5a1410));
-        g.fillEllipse (27.0f, 17.0f, 10.0f, 10.0f);
+        g.fillEllipse (26.0f, 18.0f, 12.0f, 12.0f);
         g.setColour (juce::Colours::black);
-        g.drawEllipse (27.0f, 17.0f, 10.0f, 10.0f, 1.0f);
+        g.drawEllipse (26.0f, 18.0f, 12.0f, 12.0f, 1.0f);
 
-        const float top = selected ? 34.0f : 30.0f;                // pressed buttons sit lower
+        // button body — pressed state sits a few px lower
+        const float bodyY = selected ? 36.0f : 33.0f;
+        const float bodyH = 60.0f - bodyY - 2.0f;
+
+        // shadow / bezel
         g.setColour (juce::Colours::black);
-        g.fillRoundedRectangle (1.0f, 28.0f, 62.0f, 28.0f, 3.0f);
-        g.setGradientFill (juce::ColourGradient (cap.brighter (0.25f), 0.0f, top,
-                                                 cap.darker (selected ? 0.35f : 0.1f), 0.0f, 54.0f, false));
-        g.fillRoundedRectangle (4.0f, top, 56.0f, 54.0f - top, 3.0f);
+        g.fillRoundedRectangle (2.0f, 32.0f, 60.0f, 26.0f, 3.0f);
+
+        // coloured cap
+        g.setGradientFill (juce::ColourGradient (cap.brighter (0.22f), 0.0f, bodyY,
+                                                 cap.darker (selected ? 0.30f : 0.08f), 0.0f, bodyY + bodyH, false));
+        g.fillRoundedRectangle (5.0f, bodyY, 54.0f, bodyH, 2.5f);
+
+        // subtle top edge highlight
+        g.setColour (cap.brighter (0.45f).withAlpha (0.55f));
+        g.fillRoundedRectangle (7.0f, bodyY + 1.0f, 50.0f, 3.0f, 1.5f);
     }
 
 private:

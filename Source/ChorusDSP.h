@@ -35,9 +35,13 @@ struct ModeSpec { float rateHz, minMs, maxMs; };
 //        Set to the FAST end of that range (I 0.50, II 0.83, I+II 8.3).
 // Depth: modes I and II are NOT equal. Values follow a published Juno-106 emulation
 //        (I = +-0.5 ms, II = +-1.1 ms around ~3.5 ms). I+II depth is an assumption.
-inline constexpr ModeSpec kModeI    { 0.50f, 1.55f, 5.45f };   // depth assumed = mode II (measured), rate per docs
-inline constexpr ModeSpec kModeII   { 0.82f, 1.55f, 5.45f };   // measured on a real Juno-60: 3.6 ms +-1.9 ms, 0.82 Hz, L/R in antiphase
-inline constexpr ModeSpec kModeBoth { 1.00f, 3.03f, 3.57f };   // Juno-60 I+II: ~1 Hz, ~8% depth (Juno-6 is the 8 Hz one)
+// Mode I: slower + shallower (±0.55 ms) — less pitch wobble
+// Mode II: classic Juno depth (±1.1 ms around ~3.5 ms) — matches published 106-style figures
+//          (previous ±1.95 ms produced an overly "pitchy" LFO on sustained notes)
+// I+II: narrow/shallow as on the 60
+inline constexpr ModeSpec kModeI    { 0.50f, 2.95f, 4.05f };   // ~3.5 ms ±0.55 ms
+inline constexpr ModeSpec kModeII   { 0.82f, 2.40f, 4.60f };   // ~3.5 ms ±1.10 ms
+inline constexpr ModeSpec kModeBoth { 1.00f, 3.15f, 3.65f };   // ~3.4 ms ±0.25 ms
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
 // Wet-path treble roll-off ("voicing").  Published analyses of the Juno-60 chorus describe a 12 dB/oct
@@ -69,7 +73,7 @@ struct Params
     bool  on = true;
     int   type = 0;          // 0 = I, 1 = II, 2 = I+II
     float mix = 0.5f;        // 0 dry .. 1 wet; 0.5 = hardware-like equal dry + wet
-    float noise = 0.0f;      // 0..1  -> -90 .. -60 dBFS hiss
+    float noise = 0.0f;      // 0..1  -> ~-84 .. -30 dBFS hiss
     float outputDb = 0.0f;
     bool  mono = false;      // false = stereo (default), true = both outputs share one BBD
     float speed = 1.0f;      // LFO rate multiplier 0.5 .. 2.0 (0.1 steps)
@@ -244,8 +248,9 @@ public:
         tHalf   = 0.5f * (m.maxMs - m.minMs);
         tTrebleAmt = kTrebleCutAmount[juce::jlimit (0, 2, p.type)];
 
-        noiseAmp  = (p.noise < 0.02f) ? 0.0f                      // fader at minimum = truly silent
-                                      : juce::Decibels::decibelsToGain (-90.0f + 40.0f * p.noise);
+        // Noise fader: silent at bottom, up to ~-30 dBFS at full (was -50, too quiet)
+        noiseAmp  = (p.noise < 0.02f) ? 0.0f
+                                      : juce::Decibels::decibelsToGain (-84.0f + 54.0f * p.noise);
         driveGain = 1.0f;
     }
 
@@ -326,7 +331,9 @@ private:
             v.pre.setCutoff  (juce::jlimit (3000.0f, 12500.0f, 0.40f * fclk), fi);
             v.post.setCutoff (juce::jlimit (2500.0f, 12000.0f, 0.32f * fclk), fi);
         }
-        triA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmax (rate, 0.1f) * 6.0f / fs);
+        // Stronger smoothing (~14x rate) rounds the triangle corners more, cutting the
+        // abrupt pitch jumps that showed up as "weird pitch LFO" on spectrograms.
+        triA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmax (rate, 0.1f) * 14.0f / fs);
     }
 
     std::array<BbdVoice, 2> voices;
