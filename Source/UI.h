@@ -2,7 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <functional>
 
-// Original GEM 60 Chorus panel, drawn at a fixed base size (kW x kH) and scaled.
+// Original GEM 60 CHORUS panel, drawn at a fixed base size (kW x kH) and scaled.
 namespace gemui
 {
 inline constexpr float kW = 480.0f, kH = 560.0f;

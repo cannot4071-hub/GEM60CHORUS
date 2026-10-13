@@ -1,9 +1,9 @@
-; GEM 60 Chorus installer (Inno Setup 6). Works under Wine.
+; GEM 60 CHORUS installer (Inno Setup 6). Works under Wine.
 ; Compile:  iscc [/DHAVE_VST2] installer\GEM60Chorus.iss
-; Expects:  installer\payload\vst3\GEM 60 Chorus.vst3\...   (always)
-;           installer\payload\vst2\GEM 60 Chorus.dll        (only with /DHAVE_VST2)
+; Expects:  installer\payload\vst3\GEM 60 CHORUS.vst3\...   (always)
+;           installer\payload\vst2\GEM 60 CHORUS.dll        (only with /DHAVE_VST2)
 
-#define AppName "GEM 60 Chorus"
+#define AppName "GEM 60 CHORUS"
 #define AppVersion "0.1.0"
 
 [Setup]
@@ -18,7 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir=Output
-OutputBaseFilename=GEM60Chorus_Setup
+OutputBaseFilename=GEM_60_CHORUS_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -34,10 +34,10 @@ Name: "vst2"; Description: "VST2 plugin (.dll)";  Types: full custom
 #endif
 
 [Files]
-Source: "payload\vst3\GEM 60 Chorus.vst3\*"; DestDir: "{code:GetVst3Dir}\GEM 60 Chorus.vst3"; \
+Source: "payload\vst3\GEM 60 CHORUS.vst3\*"; DestDir: "{code:GetVst3Dir}\GEM 60 CHORUS.vst3"; \
     Components: vst3; Flags: recursesubdirs createallsubdirs ignoreversion
 #ifdef HAVE_VST2
-Source: "payload\vst2\GEM 60 Chorus.dll"; DestDir: "{code:GetVst2Dir}"; \
+Source: "payload\vst2\GEM 60 CHORUS.dll"; DestDir: "{code:GetVst2Dir}"; \
     Components: vst2; Flags: ignoreversion
 #endif
 

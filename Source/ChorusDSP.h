@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-/*  GEM 60 Chorus engine
+/*  GEM 60 CHORUS engine
     ---------------------
     Modelled from publicly documented behaviour of 1980s Roland Juno-6/60/106
     style BBD choruses (circuit analyses / service-manual level info):
@@ -30,12 +30,13 @@ namespace bbd60
 struct ModeSpec { float rateHz, minMs, maxMs; };
 
 // Rates: bench measurements of real Juno-60s (triangle LFO) average to
-//        I ~0.47 Hz, II ~0.77 Hz, I+II ~8 Hz (measured range I 0.43-0.5, II 0.7-0.83).
+//        measured range I 0.43-0.5 Hz, II 0.7-0.83 Hz, I+II a little over 8 Hz.
+//        Set to the FAST end of that range (I 0.50, II 0.83, I+II 8.3).
 // Depth: modes I and II are NOT equal. Values follow a published Juno-106 emulation
 //        (I = +-0.5 ms, II = +-1.1 ms around ~3.5 ms). I+II depth is an assumption.
-inline constexpr ModeSpec kModeI    { 0.47f, 3.0f, 4.0f };
-inline constexpr ModeSpec kModeII   { 0.77f, 2.4f, 4.6f };
-inline constexpr ModeSpec kModeBoth { 8.00f, 3.2f, 3.8f };
+inline constexpr ModeSpec kModeI    { 0.50f, 3.0f, 4.0f };
+inline constexpr ModeSpec kModeII   { 0.83f, 2.4f, 4.6f };
+inline constexpr ModeSpec kModeBoth { 8.30f, 3.2f, 3.8f };
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
 struct Params
@@ -43,7 +44,7 @@ struct Params
     bool  on = true;
     int   type = 0;          // 0 = I, 1 = II, 2 = I+II
     float mix = 0.5f;        // 0 dry .. 1 wet; 0.5 = hardware-like equal dry + wet
-    float noise = 0.3f;      // 0..1  -> -90 .. -60 dBFS hiss
+    float noise = 0.0f;      // 0..1  -> -90 .. -60 dBFS hiss
     float outputDb = 0.0f;
     bool  mono = false;      // false = stereo (default), true = both outputs share one BBD
 };
@@ -89,6 +90,14 @@ struct Biquad
 };
 
 inline constexpr int kOversample = 4;
+
+// Cheap rational tanh approximation (exact at 0 and +-3, saturates beyond)
+inline float fastTanh (float x)
+{
+    x = juce::jlimit (-3.0f, 3.0f, x);
+    const float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
 
 // One BBD line. Runs at kOversample x host rate so the clock-rate staircase and
 // its images are removed by the reconstruction filter BEFORE going back down to
@@ -188,7 +197,7 @@ public:
         tRate = m.rateHz; tCenter = 0.5f * (m.minMs + m.maxMs); tHalf = 0.5f * (m.maxMs - m.minMs);
 
         noiseAmp  = (p.noise < 0.02f) ? 0.0f                      // fader at minimum = truly silent
-                                      : juce::Decibels::decibelsToGain (-90.0f + 30.0f * p.noise);
+                                      : juce::Decibels::decibelsToGain (-90.0f + 40.0f * p.noise);
         driveGain = 1.75f;
     }
 
@@ -222,10 +231,10 @@ public:
             voices[0].delayMs = centerMs + halfMs * triS;                 // left
             voices[1].delayMs = centerMs - halfMs * triS;                 // right (inverted)
 
-            if ((ctr++ & 15) == 0) updateControl();
+            if ((ctr++ & 31) == 0) updateControl();
 
             const float dryL = L[i], dryR = R[i];
-            const float in = std::tanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
+            const float in = fastTanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
             const float wl = voices[0].process (in, fi, noiseAmp);
             const float wr0 = voices[1].process (in, fi, noiseAmp);

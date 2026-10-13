@@ -42,10 +42,10 @@ jobs:
         run: |
           $a = "build/GEM60Chorus_artefacts/Release"
           New-Item -ItemType Directory -Force installer/payload/vst3 | Out-Null
-          Copy-Item "$a/VST3/GEM 60 Chorus.vst3" installer/payload/vst3/ -Recurse
+          Copy-Item "$a/VST3/GEM 60 CHORUS.vst3" installer/payload/vst3/ -Recurse
           if ($env:HAVE_VST2) {
             New-Item -ItemType Directory -Force installer/payload/vst2 | Out-Null
-            Copy-Item "$a/VST/GEM 60 Chorus.dll" installer/payload/vst2/
+            Copy-Item "$a/VST/GEM 60 CHORUS.dll" installer/payload/vst2/
           }
 
       - name: Build installer
@@ -58,12 +58,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: GEM60Chorus-Windows-Installer
-          path: installer/Output/GEM60Chorus_Setup.exe
+          name: GEM-60-CHORUS-Windows-Installer
+          path: installer/Output/GEM_60_CHORUS_Setup.exe
 
       - uses: actions/upload-artifact@v4
         with:
-          name: GEM60Chorus-Windows-Raw
+          name: GEM-60-CHORUS-Windows-Raw
           path: installer/payload/**
 
   linux:
@@ -82,5 +82,24 @@ jobs:
           cmake --build build --parallel
       - uses: actions/upload-artifact@v4
         with:
-          name: GEM60Chorus-Linux-VST3
+          name: GEM-60-CHORUS-Linux-VST3
           path: build/GEM60Chorus_artefacts/Release/VST3/**
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (universal arm64 + x86_64)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+      - name: Package (ditto keeps bundle structure)
+        run: |
+          mkdir -p out
+          A="build/GEM60Chorus_artefacts/Release"
+          ditto -c -k --keepParent "$A/VST3/GEM 60 CHORUS.vst3"     "out/GEM-60-CHORUS-VST3.zip"
+          ditto -c -k --keepParent "$A/AU/GEM 60 CHORUS.component" "out/GEM-60-CHORUS-AU.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEM-60-CHORUS-macOS
+          path: out/*.zip

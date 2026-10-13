@@ -1,0 +1,17 @@
+name: freebsd-experimental
+# Manual only. JUCE has no official BSD support; this is a best-effort try.
+on: workflow_dispatch
+jobs:
+  freebsd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y cmake git pkgconf ninja alsa-lib freetype2 fontconfig \
+              libX11 libXext libXrandr libXinerama libXcursor libXcomposite mesa-libs
+          run: |
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build build --parallel

@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
+# macOS: universal binary (Apple Silicon + Intel). Must be set before project().
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
+
 project(GEM60Chorus VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -23,6 +27,9 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 set(BBD60_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND BBD60_FORMATS AU)
+endif()
 if(BBD60_BUILD_VST2)
     if(NOT BBD60_VST2_SDK_PATH)
         message(FATAL_ERROR "BBD60_BUILD_VST2=ON requires BBD60_VST2_SDK_PATH")
@@ -36,7 +43,7 @@ juce_add_plugin(GEM60Chorus
     PLUGIN_MANUFACTURER_CODE Opdp
     PLUGIN_CODE Bbdc
     FORMATS ${BBD60_FORMATS}
-    PRODUCT_NAME "GEM 60 Chorus"
+    PRODUCT_NAME "GEM 60 CHORUS"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -64,3 +71,10 @@ target_link_libraries(GEM60Chorus
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# Speed: optimise the DSP translation units hard (fast math is fine for this DSP).
+if(MSVC)
+    target_compile_options(GEM60Chorus PRIVATE /O2 /fp:fast)
+else()
+    target_compile_options(GEM60Chorus PRIVATE -O3 -ffast-math)
+endif()
