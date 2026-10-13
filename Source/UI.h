@@ -65,49 +65,83 @@ public:
             const juce::Image& img = imageForScale (scalePct, compact);
             if (img.isValid())
             {
+                // Panel art matches window aspect (full or compact) — no stretch.
                 g.drawImage (img, getLocalBounds().toFloat());
 
-                // LED overlays are authored at 4x full-panel size (1920×2240)
-                auto blitLed = [&g, this] (const juce::Image& led)
+                // LED overlays are full-panel canvases; crop top when compact.
+                auto blitLed = [&] (const juce::Image& led)
                 {
                     if (! led.isValid()) return;
-                    g.drawImage (led, getLocalBounds().toFloat(),
-                                 juce::RectanglePlacement::stretchToFit, false);
+                    const int srcH = compact
+                        ? juce::roundToInt ((float) led.getHeight() * (kHCompact / kH))
+                        : led.getHeight();
+                    g.drawImage (led,
+                                 0, 0, getWidth(), getHeight(),
+                                 0, 0, led.getWidth(), srcH);
                 };
 
-                // Type indicator LEDs (only one of I / II / I+II)
-                if (typeIndex == 0)      blitLed (ledTypeI);
-                else if (typeIndex == 1) blitLed (ledTypeII);
-                else                     blitLed (ledTypeBoth);
-                if (monoOn)              blitLed (ledTypeMono);
-
-                if (levelLedOn)          blitLed (ledLevel);
-                if (speedLedOn)          blitLed (ledSpeed);
+                if (typeIndex == 0)      blitLed (ledPick (ledTypeI));
+                else if (typeIndex == 1) blitLed (ledPick (ledTypeII));
+                else                     blitLed (ledPick (ledTypeBoth));
+                if (monoOn)              blitLed (ledPick (ledTypeMono));
+                if (levelLedOn)          blitLed (ledPick (ledLevel));
+                if (speedLedOn)          blitLed (ledPick (ledSpeed));
                 return;
             }
         }
-        ScaledComponent::paint (g); // Legacy: vector-drawn panel
+        ScaledComponent::paint (g);
     }
 
 protected:
+    struct LedSet { juce::Image s1, s2, s3, s4; };
+
     void ensureThemeImagesLoaded()
     {
         if (img1x.isValid()) return;
-        img1x = juce::ImageCache::getFromMemory (BinaryData::panel_1x_png, BinaryData::panel_1x_pngSize);
-        img2x = juce::ImageCache::getFromMemory (BinaryData::panel_2x_png, BinaryData::panel_2x_pngSize);
-        img3x = juce::ImageCache::getFromMemory (BinaryData::panel_3x_png, BinaryData::panel_3x_pngSize);
-        img4x = juce::ImageCache::getFromMemory (BinaryData::panel_4x_png, BinaryData::panel_4x_pngSize);
-        imgC1x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_1x_png, BinaryData::panel_compact_1x_pngSize);
-        imgC2x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_2x_png, BinaryData::panel_compact_2x_pngSize);
-        imgC3x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_3x_png, BinaryData::panel_compact_3x_pngSize);
-        imgC4x = juce::ImageCache::getFromMemory (BinaryData::panel_compact_4x_png, BinaryData::panel_compact_4x_pngSize);
-        ledTypeI    = juce::ImageCache::getFromMemory (BinaryData::led_type_i_4x_png,    BinaryData::led_type_i_4x_pngSize);
-        ledTypeII   = juce::ImageCache::getFromMemory (BinaryData::led_type_ii_4x_png,   BinaryData::led_type_ii_4x_pngSize);
-        ledTypeBoth = juce::ImageCache::getFromMemory (BinaryData::led_type_both_4x_png, BinaryData::led_type_both_4x_pngSize);
-        ledTypeMono = juce::ImageCache::getFromMemory (BinaryData::led_type_mono_4x_png, BinaryData::led_type_mono_4x_pngSize);
-        ledLevel    = juce::ImageCache::getFromMemory (BinaryData::led_level_4x_png,     BinaryData::led_level_4x_pngSize);
-        ledSpeed    = juce::ImageCache::getFromMemory (BinaryData::led_speed_4x_png,     BinaryData::led_speed_4x_pngSize);
+        auto load = [] (const char* data, int size) {
+            return juce::ImageCache::getFromMemory (data, size);
+        };
+        img1x = load (BinaryData::panel_1x_png, BinaryData::panel_1x_pngSize);
+        img2x = load (BinaryData::panel_2x_png, BinaryData::panel_2x_pngSize);
+        img3x = load (BinaryData::panel_3x_png, BinaryData::panel_3x_pngSize);
+        img4x = load (BinaryData::panel_4x_png, BinaryData::panel_4x_pngSize);
+        imgC1x = load (BinaryData::panel_compact_1x_png, BinaryData::panel_compact_1x_pngSize);
+        imgC2x = load (BinaryData::panel_compact_2x_png, BinaryData::panel_compact_2x_pngSize);
+        imgC3x = load (BinaryData::panel_compact_3x_png, BinaryData::panel_compact_3x_pngSize);
+        imgC4x = load (BinaryData::panel_compact_4x_png, BinaryData::panel_compact_4x_pngSize);
+
+        auto loadLed = [&] (LedSet& L, const char* d1, int n1, const char* d2, int n2,
+                            const char* d3, int n3, const char* d4, int n4)
+        {
+            L.s1 = load (d1, n1); L.s2 = load (d2, n2);
+            L.s3 = load (d3, n3); L.s4 = load (d4, n4);
+        };
+        loadLed (ledTypeI,    BinaryData::led_type_i_1x_png, BinaryData::led_type_i_1x_pngSize,
+                              BinaryData::led_type_i_2x_png, BinaryData::led_type_i_2x_pngSize,
+                              BinaryData::led_type_i_3x_png, BinaryData::led_type_i_3x_pngSize,
+                              BinaryData::led_type_i_4x_png, BinaryData::led_type_i_4x_pngSize);
+        loadLed (ledTypeII,   BinaryData::led_type_ii_1x_png, BinaryData::led_type_ii_1x_pngSize,
+                              BinaryData::led_type_ii_2x_png, BinaryData::led_type_ii_2x_pngSize,
+                              BinaryData::led_type_ii_3x_png, BinaryData::led_type_ii_3x_pngSize,
+                              BinaryData::led_type_ii_4x_png, BinaryData::led_type_ii_4x_pngSize);
+        loadLed (ledTypeBoth, BinaryData::led_type_both_1x_png, BinaryData::led_type_both_1x_pngSize,
+                              BinaryData::led_type_both_2x_png, BinaryData::led_type_both_2x_pngSize,
+                              BinaryData::led_type_both_3x_png, BinaryData::led_type_both_3x_pngSize,
+                              BinaryData::led_type_both_4x_png, BinaryData::led_type_both_4x_pngSize);
+        loadLed (ledTypeMono, BinaryData::led_type_mono_1x_png, BinaryData::led_type_mono_1x_pngSize,
+                              BinaryData::led_type_mono_2x_png, BinaryData::led_type_mono_2x_pngSize,
+                              BinaryData::led_type_mono_3x_png, BinaryData::led_type_mono_3x_pngSize,
+                              BinaryData::led_type_mono_4x_png, BinaryData::led_type_mono_4x_pngSize);
+        loadLed (ledLevel,    BinaryData::led_level_1x_png, BinaryData::led_level_1x_pngSize,
+                              BinaryData::led_level_2x_png, BinaryData::led_level_2x_pngSize,
+                              BinaryData::led_level_3x_png, BinaryData::led_level_3x_pngSize,
+                              BinaryData::led_level_4x_png, BinaryData::led_level_4x_pngSize);
+        loadLed (ledSpeed,    BinaryData::led_speed_1x_png, BinaryData::led_speed_1x_pngSize,
+                              BinaryData::led_speed_2x_png, BinaryData::led_speed_2x_pngSize,
+                              BinaryData::led_speed_3x_png, BinaryData::led_speed_3x_pngSize,
+                              BinaryData::led_speed_4x_png, BinaryData::led_speed_4x_pngSize);
     }
+
     const juce::Image& imageForScale (int pct, bool compact) const
     {
         if (compact)
@@ -123,15 +157,13 @@ protected:
         return img1x;
     }
 
-    UiTheme theme = UiTheme::legacy;
-    int scalePct = 100;
-    int typeIndex = 0;       // 0=I, 1=II, 2=I+II
-    bool levelLedOn = false;
-    bool speedLedOn = true;
-    bool monoOn = false;
-    juce::Image img1x, img2x, img3x, img4x;
-    juce::Image imgC1x, imgC2x, imgC3x, imgC4x;
-    juce::Image ledTypeI, ledTypeII, ledTypeBoth, ledTypeMono, ledLevel, ledSpeed;
+    const juce::Image& ledPick (const LedSet& L) const
+    {
+        if (scalePct >= 400 && L.s4.isValid()) return L.s4;
+        if (scalePct >= 300 && L.s3.isValid()) return L.s3;
+        if (scalePct >= 200 && L.s2.isValid()) return L.s2;
+        return L.s1;
+    }
 
     void header (juce::Graphics& g, float x, float y, float w, const juce::String& t,
                  juce::Colour bg, juce::Colour fg)
@@ -152,7 +184,7 @@ protected:
     {
         g.fillAll (juce::Colour (0xff141414));
 
-        for (float x : { 0.0f, kW - 24.0f })                         // wood-style side cheeks
+        for (float x : { 0.0f, kW - 24.0f })
         {
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xff45200f), x, 0.0f,
                                                      juce::Colour (0xff7d4128), x + 24.0f, 0.0f, false));
@@ -164,11 +196,11 @@ protected:
         g.setColour (juce::Colour (0xff202020));
         g.fillRect (24.0f, 0.0f, kW - 48.0f, kH);
 
-        g.setColour (juce::Colour (0xff070707));                      // vent slots
+        g.setColour (juce::Colour (0xff070707));
         for (int i = 0; i < 38; ++i)
             g.fillRoundedRectangle (40.0f + (float) i * 10.5f, 14.0f, 5.0f, 34.0f, 2.0f);
 
-        g.setFont (juce::Font (38.0f, juce::Font::bold));             // title
+        g.setFont (juce::Font (38.0f, juce::Font::bold));
         g.setColour (juce::Colours::black);
         g.drawText ("GEM 60", 42, 62, 300, 40, juce::Justification::left);
         g.setColour (juce::Colour (0xffeeeeee));
@@ -182,7 +214,7 @@ protected:
         label (g, "ON",  396.0f, 50.0f, 52.0f);
         label (g, "OFF", 396.0f, 124.0f, 52.0f);
 
-        g.setColour (juce::Colours::white.withAlpha (0.85f));         // column divider
+        g.setColour (juce::Colours::white.withAlpha (0.85f));
         g.fillRect (187.0f, 150.0f, 2.0f, 388.0f);
 
         const juce::Colour red (0xffc8554b), blue (0xff3f5a9a), cream (0xffe6dcc3), dark (0xff202020);
@@ -193,7 +225,6 @@ protected:
         g.setColour (red);  g.fillRect (40.0f, 292.0f, 140.0f, 9.0f);
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
-        // SPEED label to the left of the bar (aligned with the track)
         label (g, "SPEED", 196.0f, 254.0f, 48.0f, juce::Justification::centred, 11.0f);
         label (g, "0.5x",  246.0f, 272.0f, 36.0f, juce::Justification::centred, 10.0f);
         label (g, "2x",    370.0f, 272.0f, 30.0f, juce::Justification::centred, 10.0f);
@@ -211,6 +242,16 @@ protected:
         g.setColour (cream); g.fillRect (40.0f, 530.0f, 140.0f, 8.0f);
         g.setColour (blue);  g.fillRect (196.0f, 530.0f, 244.0f, 8.0f);
     }
+
+    UiTheme theme = UiTheme::legacy;
+    int scalePct = 100;
+    int typeIndex = 0;
+    bool levelLedOn = false;
+    bool speedLedOn = true;
+    bool monoOn = false;
+    juce::Image img1x, img2x, img3x, img4x;
+    juce::Image imgC1x, imgC2x, imgC3x, imgC4x;
+    LedSet ledTypeI, ledTypeII, ledTypeBoth, ledTypeMono, ledLevel, ledSpeed;
 };
 
 // ---------------------------------------------------------------- vertical fader

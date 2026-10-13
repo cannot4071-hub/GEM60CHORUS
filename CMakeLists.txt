@@ -59,11 +59,29 @@ juce_add_binary_data(GEM60ChorusAssets
         Assets/theme3d/panel_compact_2x.png
         Assets/theme3d/panel_compact_3x.png
         Assets/theme3d/panel_compact_4x.png
+        Assets/theme3d/led_type_i_1x.png
+        Assets/theme3d/led_type_i_2x.png
+        Assets/theme3d/led_type_i_3x.png
         Assets/theme3d/led_type_i_4x.png
+        Assets/theme3d/led_type_ii_1x.png
+        Assets/theme3d/led_type_ii_2x.png
+        Assets/theme3d/led_type_ii_3x.png
         Assets/theme3d/led_type_ii_4x.png
+        Assets/theme3d/led_type_both_1x.png
+        Assets/theme3d/led_type_both_2x.png
+        Assets/theme3d/led_type_both_3x.png
         Assets/theme3d/led_type_both_4x.png
+        Assets/theme3d/led_type_mono_1x.png
+        Assets/theme3d/led_type_mono_2x.png
+        Assets/theme3d/led_type_mono_3x.png
         Assets/theme3d/led_type_mono_4x.png
+        Assets/theme3d/led_level_1x.png
+        Assets/theme3d/led_level_2x.png
+        Assets/theme3d/led_level_3x.png
         Assets/theme3d/led_level_4x.png
+        Assets/theme3d/led_speed_1x.png
+        Assets/theme3d/led_speed_2x.png
+        Assets/theme3d/led_speed_3x.png
         Assets/theme3d/led_speed_4x.png)
 
 target_compile_definitions(GEM60Chorus PUBLIC
