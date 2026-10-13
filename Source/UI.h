@@ -50,6 +50,10 @@ public:
             repaint();
     }
     UiTheme getTheme() const { return theme; }
+    void setTypeIndex (int t) { if (typeIndex != t) { typeIndex = t; if (theme == UiTheme::theme3d) repaint(); } }
+    void setLevelLedOn (bool on) { if (levelLedOn != on) { levelLedOn = on; if (theme == UiTheme::theme3d) repaint(); } }
+    void setSpeedLedOn (bool on) { if (speedLedOn != on) { speedLedOn = on; if (theme == UiTheme::theme3d) repaint(); } }
+    void setMonoOn (bool on) { if (monoOn != on) { monoOn = on; if (theme == UiTheme::theme3d) repaint(); } }
     bool showBottom = false;
 
     void paint (juce::Graphics& g) override
@@ -118,11 +122,6 @@ protected:
         if (pct >= 200 && img2x.isValid()) return img2x;
         return img1x;
     }
-
-    void setTypeIndex (int t) { if (typeIndex != t) { typeIndex = t; if (theme == UiTheme::theme3d) repaint(); } }
-    void setLevelLedOn (bool on) { if (levelLedOn != on) { levelLedOn = on; if (theme == UiTheme::theme3d) repaint(); } }
-    void setSpeedLedOn (bool on) { if (speedLedOn != on) { speedLedOn = on; if (theme == UiTheme::theme3d) repaint(); } }
-    void setMonoOn (bool on) { if (monoOn != on) { monoOn = on; if (theme == UiTheme::theme3d) repaint(); } }
 
     UiTheme theme = UiTheme::legacy;
     int scalePct = 100;
