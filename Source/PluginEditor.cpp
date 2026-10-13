@@ -161,25 +161,52 @@ void BBD60Editor::resized()
     };
 
     panel.setBounds (0, 0, getWidth(), juce::roundToInt (gemui::kH * s));
-    place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
-    place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
-    place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
 
-    // TYPE buttons — nudged down to tighten empty space under TYPE header
-    const float bw = 52.0f, bh = bw * 60.0f / 64.0f;
-    place (tbI,    202.0f, 188.0f, bw, bh);
-    place (tbII,   262.0f, 188.0f, bw, bh);
-    place (tbBoth, 322.0f, 188.0f, bw, bh);
-    place (tbMono, 382.0f, 188.0f, bw, bh);
+    const bool threed = (getThemeId() == 1);
 
-    // SPEED horizontal bar + green LED enable button
-    place (speedF,      246.0f, 250.0f, 160.0f, 28.0f);
-    place (speedToggle, 414.0f, 253.0f, 22.0f, 22.0f);
+    if (threed)
+    {
+        // Positions matched to 3D faceplate art (panel_1x.png = 480×560)
+        // TYPE: hit targets over the four plastic caps only (labels are in the art)
+        place (tbI,    207.0f, 205.0f, 42.0f, 30.0f);
+        place (tbII,   269.0f, 205.0f, 42.0f, 30.0f);
+        place (tbBoth, 329.0f, 205.0f, 42.0f, 30.0f);
+        place (tbMono, 389.0f, 205.0f, 42.0f, 30.0f);
 
-    place (power,  404.0f, 66.0f, 36.0f, 56.0f);
-    place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
-    place (levelBtn, 87.0f, 260.0f, 46.0f, 24.0f);
-    place (levelLed, 62.0f, 265.0f, 14.0f, 14.0f);
+        place (speedF,      248.0f, 248.0f, 155.0f, 28.0f);
+        place (speedToggle, 412.0f, 250.0f, 22.0f, 22.0f);
+
+        place (power,   400.0f, 55.0f, 50.0f, 70.0f);
+        place (menuBtn,  78.0f, 206.0f, 50.0f, 50.0f);
+        place (levelBtn, 75.0f, 258.0f, 56.0f, 28.0f);
+        place (levelLed, 58.0f, 264.0f, 14.0f, 14.0f);
+
+        // Fader tracks aligned to printed scales on the art
+        place (noiseF,  80.0f, 378.0f, 60.0f, 145.0f);
+        place (mixF,   240.0f, 378.0f, 60.0f, 145.0f);
+        place (levelF, 345.0f, 378.0f, 60.0f, 145.0f);
+    }
+    else
+    {
+        // Legacy vector layout
+        place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
+        place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
+        place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
+
+        const float bw = 52.0f, bh = bw * 60.0f / 64.0f;
+        place (tbI,    202.0f, 188.0f, bw, bh);
+        place (tbII,   262.0f, 188.0f, bw, bh);
+        place (tbBoth, 322.0f, 188.0f, bw, bh);
+        place (tbMono, 382.0f, 188.0f, bw, bh);
+
+        place (speedF,      246.0f, 250.0f, 160.0f, 28.0f);
+        place (speedToggle, 414.0f, 253.0f, 22.0f, 22.0f);
+
+        place (power,  404.0f, 66.0f, 36.0f, 56.0f);
+        place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
+        place (levelBtn, 87.0f, 260.0f, 46.0f, 24.0f);
+        place (levelLed, 62.0f, 265.0f, 14.0f, 14.0f);
+    }
 }
 
 void BBD60Editor::updateType (int t)
@@ -216,6 +243,24 @@ void BBD60Editor::applyTheme (int id)
     proc.apvts.state.setProperty ("uiTheme", id, nullptr);
     panel.setTheme (id == 1 ? gemui::UiTheme::theme3d : gemui::UiTheme::legacy);
     panel.setScalePercent (getScalePercent());
+
+    // 3D: faceplate art supplies chrome — controls stay as invisible hit-targets
+    // (and sliders/lights stay drawn until skinned assets arrive).
+    const bool art = (id == 1);
+    tbI.setArtMode (art);
+    tbII.setArtMode (art);
+    tbBoth.setArtMode (art);
+    tbMono.setArtMode (art);
+    power.setArtMode (art);
+    menuBtn.setArtMode (art);
+    levelBtn.setArtMode (art);
+
+    tbI.setVisible (true);
+    tbII.setVisible (true);
+    tbBoth.setVisible (true);
+    tbMono.setVisible (true);
+
+    resized(); // re-layout for theme-specific offsets
 }
 
 void BBD60Editor::showScaleMenu()

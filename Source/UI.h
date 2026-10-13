@@ -378,11 +378,15 @@ public:
     std::function<void()> onClick;
 
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
+    // 3D faceplate already draws the caps — keep hit-testing, skip vector chrome
+    void setArtMode (bool on) { if (artMode != on) { artMode = on; repaint(); } }
     void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
 
 protected:
     void draw (juce::Graphics& g) override
     {
+        if (artMode) return;
+
         // label
         g.setColour (juce::Colours::white);
         g.setFont (juce::Font (12.0f, juce::Font::bold));
@@ -421,6 +425,7 @@ private:
     juce::String text;
     juce::Colour cap;
     bool selected = false;
+    bool artMode = false;
 };
 
 // ---------------------------------------------------------------- ON/OFF lever
@@ -431,11 +436,14 @@ public:
     std::function<void (bool)> onChange;
 
     void setOn (bool b) { if (b != on) { on = b; repaint(); } }
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
     void mouseDown (const juce::MouseEvent&) override { if (onChange) onChange (! on); }
 
 protected:
     void draw (juce::Graphics& g) override
     {
+        if (artMode) return;
+
         g.setColour (juce::Colour (0xff0a0a0a));
         g.fillRoundedRectangle (4.0f, 2.0f, 28.0f, 52.0f, 5.0f);
         g.setColour (juce::Colour (0xff6a6a6a));
@@ -453,6 +461,7 @@ protected:
 
 private:
     bool on = true;
+    bool artMode = false;
 };
 
 // ---------------------------------------------------------------- MENU button
@@ -461,17 +470,22 @@ class MenuButton : public ScaledComponent
 public:
     MenuButton() : ScaledComponent (46.0f, 46.0f) {}
     std::function<void()> onClick;
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
     void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
 
 protected:
     void draw (juce::Graphics& g) override
     {
+        if (artMode) return;
+
         g.setColour (juce::Colours::black);
         g.fillRoundedRectangle (1.0f, 1.0f, 44.0f, 44.0f, 4.0f);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff1e8cf), 0.0f, 4.0f,
                                                  juce::Colour (0xffc9bfa2), 0.0f, 42.0f, false));
         g.fillRoundedRectangle (4.0f, 4.0f, 38.0f, 38.0f, 3.0f);
     }
+private:
+    bool artMode = false;
 };
 
 // ---------------------------------------------------------------- LEVEL button + green light
@@ -482,9 +496,12 @@ public:
     std::function<void()> onClick;
     void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
     void setOn (bool b) { on = b; }
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
 protected:
     void draw (juce::Graphics& g) override
     {
+        if (artMode) return;
+
         g.setColour (juce::Colours::black);
         g.fillRoundedRectangle (1.0f, 1.0f, 44.0f, 22.0f, 4.0f);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff1e8cf), 0.0f, 3.0f,
@@ -495,6 +512,7 @@ protected:
         g.drawText ("LEVEL", 3, 3, 40, 18, juce::Justification::centred);
     }
     bool on = false;
+    bool artMode = false;
 };
 
 class GreenLight : public ScaledComponent
