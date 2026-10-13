@@ -14,20 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static MSVC runtime: no vcruntime install needed inside the Wine prefix
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# ---- Options ---------------------------------------------------------------
-# VST2: Steinberg-layout headers ship in third_party/vst2sdk so JUCE 7 can build
-# the VST2 wrapper on every platform. (Not the proprietary Steinberg SDK.)
-# Optional clean-room reference: third_party/xaymar-vst2sdk (Xaymar/vst2sdk).
-set(BBD60_VST2_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst2sdk" CACHE PATH "Folder containing pluginterfaces/vst2.x")
-if(EXISTS "${BBD60_VST2_SDK_PATH}/pluginterfaces/vst2.x/aeffect.h")
-    set(_vst2_default ON)
-else()
-    set(_vst2_default OFF)
-endif()
-option(BBD60_BUILD_VST2 "Build VST2 format (requires headers under BBD60_VST2_SDK_PATH)" ${_vst2_default})
-
 # ---- JUCE ------------------------------------------------------------------
-# JUCE 7.0.12 is pinned on purpose: JUCE 7 is the last line with a VST2 wrapper (removed in JUCE 8).
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
@@ -38,13 +25,6 @@ FetchContent_MakeAvailable(JUCE)
 set(BBD60_FORMATS VST3 Standalone)
 if(APPLE)
     list(APPEND BBD60_FORMATS AU)
-endif()
-if(BBD60_BUILD_VST2)
-    if(NOT BBD60_VST2_SDK_PATH)
-        message(FATAL_ERROR "BBD60_BUILD_VST2=ON requires BBD60_VST2_SDK_PATH")
-    endif()
-    juce_set_vst2_sdk_path(${BBD60_VST2_SDK_PATH})
-    list(APPEND BBD60_FORMATS VST)
 endif()
 
 juce_add_plugin(GEM60Chorus
@@ -58,7 +38,6 @@ juce_add_plugin(GEM60Chorus
     NEEDS_MIDI_OUTPUT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES "Fx Modulation"
-    VST2_CATEGORY kPlugCategEffect
     # macOS only (ignored elsewhere).  The Standalone app opens an audio input; without this usage string
     # macOS terminates the app the moment it touches the microphone/line-in.
     MICROPHONE_PERMISSION_ENABLED TRUE
