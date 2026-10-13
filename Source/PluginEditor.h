@@ -12,7 +12,7 @@ public:
     void parentHierarchyChanged() override;
 
 private:
-    int  getScalePercent() const;      // 50, 100, 200, 300 or 400 (default 100)
+    int  getScalePercent() const;      // 100, 200, 300 or 400 (default 100)
     void setScale (int s);
     void applyScaledSize (float s);
     void showScaleMenu();

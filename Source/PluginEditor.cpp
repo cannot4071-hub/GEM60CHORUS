@@ -98,23 +98,28 @@ void BBD60Editor::applyScaledSize (float s)
 void BBD60Editor::applyWineFriendlyRendering()
 {
 #if JUCE_WINDOWS
-    if (wineRenderApplied)
-        return;
-
     auto* peer = getPeer();
     if (peer == nullptr)
         return;
 
-    // JUCE docs / forum guidance: getPeer() is null in the constructor; set the
-    // engine from parentHierarchyChanged / visibilityChanged once the HWND exists.
-    // Engine 0 = Software / GDI. Avoid Direct2D (and other accelerated engines)
-    // under Wine — they are a frequent cause of frozen plugin GUIs in FL / hosts.
-    // On real Windows this is still valid for a simple custom-drawn editor.
+    // JUCE docs: getPeer() is null until the component is on a platform window —
+    // call from parentHierarchyChanged / visibilityChanged, not the constructor.
+    //
+    // Engine 0 = Software / GDI (WM_PAINT path). Accelerated engines (Direct2D in
+    // newer JUCE, OpenGL) are a well-documented source of frozen / non-interactive
+    // plugin editors under Wine and in some hosts (FL Studio). Always pin to GDI
+    // on Windows for this UI; re-assert if the host recreates the peer.
     const auto engines = peer->getAvailableRenderingEngines();
-    if (! engines.isEmpty())
+    if (! engines.isEmpty() && peer->getCurrentRenderingEngine() != 0)
         peer->setCurrentRenderingEngine (0);
 
-    wineRenderApplied = true;
+    if (! wineRenderApplied)
+    {
+        wineRenderApplied = true;
+        // Nudge a full repaint once the software peer is active (Wine often shows
+        // a static first frame until the next WM_PAINT).
+        repaint();
+    }
 #else
     juce::ignoreUnused (wineRenderApplied);
 #endif
@@ -128,7 +133,9 @@ void BBD60Editor::visibilityChanged()
 
 void BBD60Editor::parentHierarchyChanged()
 {
-    // Host re-parents the editor into its window; peer appears here under Wine.
+    // VST3 hosts (incl. FL under Wine) re-parent the editor HWND here — peer may
+    // be new each time the window is opened.
+    wineRenderApplied = false; // allow re-apply if peer was recreated
     if (getPeer() != nullptr)
         applyWineFriendlyRendering();
 }
@@ -181,13 +188,13 @@ void BBD60Editor::updateType (int t)
     tbBoth.setSelected (t == 2);
 }
 
-namespace { constexpr int kScales[] = { 50, 100, 200, 300, 400 }; }
+namespace { constexpr int kScales[] = { 100, 200, 300, 400 }; }
 
 int BBD60Editor::getScalePercent() const
 {
     const int v = (int) proc.apvts.state.getProperty ("uiScalePct", 100);   // default 100%
     for (int s : kScales) if (s == v) return v;
-    return 100;
+    return 100; // unknown / removed 50% → 100%
 }
 
 void BBD60Editor::setScale (int pct)
@@ -213,11 +220,11 @@ void BBD60Editor::runScaleMenu()
     {
         if (auto hwnd = (HWND) peer->getNativeHandle())
         {
-            static const wchar_t* names[] = { L"Scale to 50%", L"Scale to 100%", L"Scale to 200%",
+            static const wchar_t* names[] = { L"Scale to 100%", L"Scale to 200%",
                                               L"Scale to 300%", L"Scale to 400%" };
             if (HMENU menu = CreatePopupMenu())
             {
-                for (int i = 0; i < 5; ++i)
+                for (int i = 0; i < 4; ++i)
                     AppendMenuW (menu, MF_STRING | (kScales[i] == cur ? MF_CHECKED : 0), (UINT_PTR) kScales[i], names[i]);
 
                 POINT pt {};
