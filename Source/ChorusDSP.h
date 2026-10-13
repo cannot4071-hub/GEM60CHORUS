@@ -120,7 +120,7 @@ struct Biquad
     }
 };
 
-inline constexpr int kOversample = 4;
+inline constexpr int kOversample = 8;  // was 4 — residual clock images looked like noise/sweeps on wet-only
 
 // Cheap rational tanh approximation (exact at 0 and +-3, saturates beyond)
 inline float fastTanh (float x)
@@ -138,6 +138,7 @@ struct BbdVoice
     std::array<float, kBbdFifo> fifo {};
     int   idx = 0;
     float held = 0.0f, prevU = 0.0f, prevHost = 0.0f, clkPhase = 0.0f;
+    float delaySm = 3.0f;   // smoothed delay — stops per-sample clock chatter (sweepy images)
     Lowpass3 pre, post;
     Biquad   dec1, dec2;
     float    delayMs = 3.0f;
@@ -147,6 +148,7 @@ struct BbdVoice
     {
         fifo.fill (0.0f); idx = 0;
         held = prevU = prevHost = clkPhase = 0.0f;
+        delaySm = delayMs;
         pre.reset(); post.reset(); dec1.reset(); dec2.reset();
     }
 
@@ -159,9 +161,15 @@ struct BbdVoice
     // one host-rate sample in -> one host-rate sample out; fi = internal rate
     float process (float x, float fi, float noiseAmp)
     {
-        const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, delayMs) * 0.001f);
+        // Smooth delay toward target (~0.4 ms time constant @ 44.1k) so fclk does not
+        // jump every sample — that was creating moving spectral images that read as
+        // "noise" / sine-sweeps even with the hiss generator fully off.
+        delaySm += 0.05f * (delayMs - delaySm);
+
+        const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, delaySm) * 0.001f);
         const float inc  = fclk / fi;                       // clock ticks per internal sample
         float out = 0.0f;
+        const bool addNoise = noiseAmp > 1.0e-12f;
 
         for (int j = 0; j < kOversample; ++j)
         {
@@ -179,7 +187,9 @@ struct BbdVoice
             }
             prevU = u;
 
-            const float y = post.process (held + noiseAmp * noise());
+            // Hiss only when the fader asks for it — never touch the clean path otherwise
+            const float yIn = addNoise ? (held + noiseAmp * noise()) : held;
+            const float y = post.process (yIn);
             out = dec2.process (dec1.process (y));
         }
         prevHost = x;
@@ -197,8 +207,8 @@ public:
         for (auto& v : voices)
         {
             v.reset();
-            v.dec1.setLowpass (0.42f * fs, fi, 0.5412f);     // 4th-order Butterworth anti-alias
-            v.dec2.setLowpass (0.42f * fs, fi, 1.3066f);
+            v.dec1.setLowpass (0.40f * fs, fi, 0.5412f);     // 4th-order Butterworth anti-alias
+            v.dec2.setLowpass (0.40f * fs, fi, 1.3066f);
         }
         bypassed = false;
         voices[0].seed = 0x1234567u; voices[1].seed = 0x9e3779b9u;
@@ -328,8 +338,9 @@ private:
         for (auto& v : voices)
         {
             const float fclk = (float) kBbdFifo / (juce::jmax (0.5f, v.delayMs) * 0.001f);
-            v.pre.setCutoff  (juce::jlimit (3000.0f, 12500.0f, 0.40f * fclk), fi);
-            v.post.setCutoff (juce::jlimit (2500.0f, 12000.0f, 0.32f * fclk), fi);
+            v.pre.setCutoff  (juce::jlimit (3000.0f, 12000.0f, 0.38f * fclk), fi);
+            // Slightly darker reconstruction — residual clock images were audible as hiss/sweeps
+            v.post.setCutoff (juce::jlimit (2200.0f, 10000.0f, 0.28f * fclk), fi);
         }
         // Stronger smoothing (~14x rate) rounds the triangle corners more, cutting the
         // abrupt pitch jumps that showed up as "weird pitch LFO" on spectrograms.

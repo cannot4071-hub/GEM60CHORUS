@@ -94,8 +94,8 @@ protected:
         g.setColour (red);  g.fillRect (40.0f, 292.0f, 140.0f, 9.0f);
         g.setColour (blue); g.fillRect (196.0f, 292.0f, 244.0f, 9.0f);
 
-        // SPEED label centred over the speed bar (TYPE column)
-        label (g, "SPEED", 196.0f, 242.0f, 244.0f, juce::Justification::centred, 11.0f);
+        // SPEED label to the left of the bar (aligned with the track)
+        label (g, "SPEED", 196.0f, 254.0f, 48.0f, juce::Justification::centred, 11.0f);
         label (g, "0.5x",  246.0f, 272.0f, 36.0f, juce::Justification::centred, 10.0f);
         label (g, "2x",    370.0f, 272.0f, 30.0f, juce::Justification::centred, 10.0f);
 
