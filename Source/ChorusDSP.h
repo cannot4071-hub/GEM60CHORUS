@@ -35,8 +35,8 @@ struct ModeSpec { float rateHz, minMs, maxMs; };
 //        Set to the FAST end of that range (I 0.50, II 0.83, I+II 8.3).
 // Depth: modes I and II are NOT equal. Values follow a published Juno-106 emulation
 //        (I = +-0.5 ms, II = +-1.1 ms around ~3.5 ms). I+II depth is an assumption.
-inline constexpr ModeSpec kModeI    { 0.50f, 3.0f, 4.0f };
-inline constexpr ModeSpec kModeII   { 0.83f, 2.4f, 4.6f };
+inline constexpr ModeSpec kModeI    { 0.50f, 1.55f, 5.45f };   // depth assumed = mode II (measured), rate per docs
+inline constexpr ModeSpec kModeII   { 0.82f, 1.55f, 5.45f };   // measured on a real Juno-60: 3.6 ms +-1.9 ms, 0.82 Hz, L/R in antiphase
 inline constexpr ModeSpec kModeBoth { 1.00f, 3.03f, 3.57f };   // Juno-60 I+II: ~1 Hz, ~8% depth (Juno-6 is the 8 Hz one)
 inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 
@@ -53,8 +53,12 @@ inline constexpr int      kBbdFifo  = 128;      // 256 stages / 2
 //                  against a recording of the hardware / your reference plugin.
 // Wet level trim: measured on mono + stereo mode II recordings of a real Juno-60 chorus, the wet
 // signal sat ~2.3 dB above where this engine put it at 250 Hz (dry path level already matched).
-inline constexpr float kWetTrimMono   = 1.3032f;   // +2.3 dB (mono recordings: Juno wet = dry, GEM was 2.3 dB low)
-inline constexpr float kWetTrimStereo = 1.6960f;   // +4.6 dB (stereo recordings: Juno wet sits 2 dB above dry, GEM was 2.6 dB below)
+// Final wet-path correction, fitted to a 100%-wet Juno-60 mode II recording vs this engine:
+//   +0.75 dB overall, +1.93 dB high-shelf above ~756 Hz, 4th-order Butterworth low-pass at ~12.6 kHz.
+inline constexpr float kWetGain    = 1.0908f;   // +0.75 dB
+inline constexpr float kShelfHz    = 756.0f;
+inline constexpr float kShelfGain  = 1.2490f;   // +1.93 dB above the shelf corner
+inline constexpr float kTopCutHz   = 12577.0f;
 
 inline constexpr float kTrebleCutHz = 9000.0f;      // 2nd-order stage
 inline constexpr float kTrebleCutPoleHz = 4500.0f;  // extra 1-pole stage (fitted to a Juno-60 mode II recording)
@@ -203,6 +207,14 @@ public:
             b.setLowpass (juce::jmin (kTrebleCutHz, 0.45f * fs), fs, 0.70710678f);   // Butterworth
         }
         poleA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * kTrebleCutPoleHz / fs);
+        shelfA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * kShelfHz / fs);
+        shelfLp[0] = shelfLp[1] = 0.0f;
+        for (int c = 0; c < 2; ++c)
+        {
+            topA[(size_t) c].reset(); topB[(size_t) c].reset();
+            topA[(size_t) c].setLowpass (juce::jmin (kTopCutHz, 0.45f * fs), fs, 0.5412f);
+            topB[(size_t) c].setLowpass (juce::jmin (kTopCutHz, 0.45f * fs), fs, 1.3066f);
+        }
         poleBA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 12500.0f / fs);
         pole[0] = pole[1] = poleB[0] = poleB[1] = 0.0f;
         trebleAmt = tTrebleAmt = kTrebleCutAmount[0];
@@ -274,20 +286,27 @@ public:
             const float wl  = wlRaw + trebleAmt * (wetLp[0].process (onePole (0, wlRaw)) - wlRaw);
             const float wr0 = wrRaw + trebleAmt * (wetLp[1].process (onePole (1, wrRaw)) - wrRaw);
             const float monoSmV = monoSm.getNextValue();
-            const float wr = wr0 + monoSmV * (wl - wr0);   // mono: right follows left
+            const float wl1 = voiceCorrect (0, wl);
+            const float wr1 = voiceCorrect (1, wr0 + monoSmV * (wl - wr0));   // mono: right follows left
 
             const float en   = wetEn.getNextValue();
             const float mix  = mixSm.getNextValue();
             const float og   = outSm.getNextValue();
             const float dryG = 1.0f + en * (juce::jmin (1.0f, 2.0f * (1.0f - mix)) - 1.0f);
-            const float wetG = en * juce::jmin (1.0f, 2.0f * mix) * (kWetTrimStereo + monoSmV * (kWetTrimMono - kWetTrimStereo));
+            const float wetG = en * juce::jmin (1.0f, 2.0f * mix) * kWetGain;
 
-            L[i] = (dryL * dryG + wl * wetG) * og;
-            R[i] = (dryR * dryG + wr * wetG) * og;
+            L[i] = (dryL * dryG + wl1 * wetG) * og;
+            R[i] = (dryR * dryG + wr1 * wetG) * og;
         }
     }
 
 private:
+    float voiceCorrect (int c, float x)
+    {
+        shelfLp[c] += shelfA * (x - shelfLp[c]);
+        const float y = shelfLp[c] + kShelfGain * (x - shelfLp[c]);
+        return topB[(size_t) c].process (topA[(size_t) c].process (y));
+    }
     float onePole (int c, float x) { pole[c] += poleA * (x - pole[c]); poleB[c] += poleBA * (pole[c] - poleB[c]); return poleB[c]; }
     void updateControl()
     {
@@ -302,6 +321,8 @@ private:
 
     std::array<BbdVoice, 2> voices;
     std::array<Biquad, 2>   wetLp;
+    std::array<Biquad, 2>   topA, topB;            // 4th-order top-end cut, per channel
+    float shelfLp[2] = { 0.0f, 0.0f }, shelfA = 0.1f;
     float pole[2] = { 0.0f, 0.0f }, poleB[2] = { 0.0f, 0.0f }, poleA = 0.5f, poleBA = 0.5f;                 // wet-path treble roll-off, one per channel
     float trebleAmt = 0.0f, tTrebleAmt = 0.0f;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetEn, mixSm, outSm, monoSm;
