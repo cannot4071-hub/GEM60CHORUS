@@ -56,7 +56,7 @@ BBD60Editor::BBD60Editor (BBD60Processor& p)
                   {
                       const bool on = v > 0.5f;
                       speedToggle.setOn (on);
-                      speedF.setEnabled (on);
+                      speedF.setActive (on);
                       panel.setSpeedLedOn (on);
                   }, nullptr)
 {

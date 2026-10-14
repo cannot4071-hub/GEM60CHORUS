@@ -2,6 +2,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "ChorusDSP.h"
 
+// Output LEVEL default.  Used for the parameter default AND for double-click-to-reset on the LEVEL fader.
+inline constexpr float kOutputDefaultDb = 0.0f;
+
 class BBD60Processor : public juce::AudioProcessor
 {
 public:

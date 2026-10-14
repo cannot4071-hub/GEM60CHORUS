@@ -273,10 +273,12 @@ public:
     void mouseUp   (const juce::MouseEvent&) override   { att.endGesture(); }
     void mouseDoubleClick (const juce::MouseEvent&) override
     {
+        // reset to the parameter's own default (LEVEL: kOutputDefaultDb, MIX: 50, NOISE: 0)
         att.setValueAsCompleteGesture (param.convertFrom0to1 (param.getDefaultValue()));
     }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
+        if (w.deltaY == 0.0f) return;
         const float n = juce::jlimit (0.0f, 1.0f, param.convertTo0to1 (value) + w.deltaY * 0.1f);
         att.setValueAsCompleteGesture (param.convertFrom0to1 (n));
     }
@@ -337,7 +339,7 @@ public:
         att.sendInitialUpdate();
     }
 
-    void setEnabled (bool e)
+    void setActive (bool e)      // (not setEnabled: that would hide juce::Component::setEnabled)
     {
         if (e != enabled)
         {
@@ -371,7 +373,7 @@ public:
     }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
-        if (! enabled) return;
+        if (! enabled || w.deltaY == 0.0f) return;   // deltaY == 0 (horizontal wheel) used to step DOWN
         const float step = w.deltaY > 0 ? 0.1f : -0.1f;
         const float next = juce::jlimit (0.5f, 2.0f, value + step);
         att.setValueAsCompleteGesture (next);

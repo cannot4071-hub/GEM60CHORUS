@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 /*  GEM 60 CHORUS engine
     ---------------------
@@ -67,6 +68,13 @@ inline constexpr float kTopCutHz   = 12577.0f;
 inline constexpr float kTrebleCutHz = 9000.0f;      // 2nd-order stage
 inline constexpr float kTrebleCutPoleHz = 4500.0f;  // extra 1-pole stage (fitted to a Juno-60 mode II recording)
 inline constexpr float kTrebleCutAmount[3] = { 1.0f, 1.0f, 1.0f };   // fitted to a real Juno-60 recording (mode II measured)
+
+// Bit-level finite test: std::isfinite() may be folded to "true" under -ffast-math / /fp:fast.
+inline bool isFiniteBits (float x) noexcept
+{
+    std::uint32_t u; std::memcpy (&u, &x, sizeof u);
+    return (u & 0x7f800000u) != 0x7f800000u;
+}
 
 struct Params
 {
@@ -269,7 +277,7 @@ public:
         // Chorus OFF (and fade finished): true bypass, nothing from the BBD path reaches the output
         if (wetEn.getTargetValue() == 0.0f && ! wetEn.isSmoothing())
         {
-            if (! bypassed) { for (auto& v : voices) v.reset(); for (auto& b : wetLp) b.reset(); bypassed = true; }
+            if (! bypassed) { resetWetPath(); bypassed = true; }
             for (int i = 0; i < n; ++i)
             {
                 mixSm.getNextValue();  monoSm.getNextValue();
@@ -295,9 +303,11 @@ public:
             voices[0].delayMs = centerMs + halfMs * triS;                 // left
             voices[1].delayMs = centerMs - halfMs * triS;                 // right (inverted)
 
-            if ((ctr++ & 31) == 0) updateControl();
+            if ((ctr++ & 31u) == 0) updateControl();
 
-            const float dryL = L[i], dryR = R[i];
+            float dryL = L[i], dryR = R[i];
+            if (! isFiniteBits (dryL)) dryL = 0.0f;      // one NaN/inf from the host must never latch the IIR states
+            if (! isFiniteBits (dryR)) dryR = 0.0f;
             const float in = fastTanh (0.5f * (dryL + dryR) * driveGain) / driveGain;
 
             const float wlRaw  = voices[0].process (in, fi, noiseAmp);
@@ -320,12 +330,28 @@ public:
             const float dryG = 1.0f + en * (juce::jmin (1.0f, 2.0f * (1.0f - mix)) - 1.0f);
             const float wetG = en * juce::jmin (1.0f, 2.0f * mix) * curGain;
 
-            L[i] = (dryL * dryG + wl1 * wetG) * og;
-            R[i] = (dryR * dryG + wr1 * wetG) * og;
+            float outL = (dryL * dryG + wl1 * wetG) * og;
+            float outR = (dryR * dryG + wr1 * wetG) * og;
+            if (! isFiniteBits (outL) || ! isFiniteBits (outR))   // self-heal if a filter ever blew up
+            {
+                resetWetPath();
+                outL = dryL * og;  outR = dryR * og;
+            }
+            L[i] = outL;
+            R[i] = outR;
         }
     }
 
 private:
+    void resetWetPath()
+    {
+        for (auto& v : voices) v.reset();
+        for (auto& b : wetLp) b.reset();
+        for (auto& b : topA) b.reset();
+        for (auto& b : topB) b.reset();
+        shelfLp[0] = shelfLp[1] = 0.0f;
+        pole[0] = pole[1] = poleB[0] = poleB[1] = 0.0f;
+    }
     float voiceCorrect (int c, float x)
     {
         shelfLp[c] += shelfA * (x - shelfLp[c]);
@@ -360,6 +386,6 @@ private:
     float rate = 0.5f, centerMs = 3.3f, halfMs = 1.8f;
     float tRate = 0.5f, tCenter = 3.3f, tHalf = 1.8f, modSmooth = 0.001f;
     float noiseAmp = 0.0f, driveGain = 1.75f;
-    int ctr = 0;
+    std::uint32_t ctr = 0;   // unsigned: a signed counter overflows after ~13 h at 44.1 kHz (UB)
 };
 } // namespace bbd60

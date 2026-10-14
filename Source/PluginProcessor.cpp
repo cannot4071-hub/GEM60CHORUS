@@ -9,12 +9,17 @@ APVTS::ParameterLayout BBD60Processor::createLayout()
     p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "on", 1 }, "Chorus On", true));
     p.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "type", 1 }, "Type",
                  juce::StringArray { "I", "II", "I+II" }, 0));
+    // Mix and Noise are whole numbers 0..100 (shown as "59", not 0.5959...)
+    const auto pctAttrs = juce::AudioParameterFloatAttributes()
+        .withLabel ("%")
+        .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)); })
+        .withValueFromTextFunction   ([] (const juce::String& t) { return t.getFloatValue(); });
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "mix", 1 },   "Mix",
-                 juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f));
+                 juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 50.0f, pctAttrs));
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "noise", 1 }, "Noise Level",
-                 juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+                 juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f, pctAttrs));
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "out", 1 },   "Output Level",
-                 juce::NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f));
+                 juce::NormalisableRange<float> (-24.0f, 6.0f, 0.1f), kOutputDefaultDb));
     p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mono", 1 }, "Mono", false));
     p.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "level", 1 }, "Level Section", false));
     // Speed: 0.5x .. 2.0x in exact 0.1 steps, default 1.0x
@@ -63,8 +68,8 @@ void BBD60Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     bbd60::Params p;
     p.on       = pOn->load() > 0.5f;
     p.type     = (int) std::lround (pType->load());
-    p.mix      = pMix->load();
-    p.noise    = pNoise->load();
+    p.mix      = pMix->load()   * 0.01f;     // 0..100 -> 0..1 for the engine
+    p.noise    = pNoise->load() * 0.01f;
     p.outputDb = pOut->load();
     p.mono     = pMono->load() > 0.5f;
     p.speed    = pSpeed->load();
@@ -78,14 +83,29 @@ juce::AudioProcessorEditor* BBD60Processor::createEditor() { return new BBD60Edi
 
 void BBD60Processor::getStateInformation (juce::MemoryBlock& dest)
 {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary (*xml, dest);
+    auto state = apvts.copyState();
+    state.setProperty ("pctScale", 1, nullptr);      // marks Mix/Noise as 0..100 (older saves were 0..1)
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
 void BBD60Processor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            auto vt = juce::ValueTree::fromXml (*xml);
+            if (! vt.hasProperty ("pctScale"))       // preset/project saved when Mix and Noise were 0..1
+            {
+                for (auto child : vt)
+                {
+                    const auto id = child.getProperty ("id").toString();
+                    if (child.hasType ("PARAM") && (id == "mix" || id == "noise"))
+                        child.setProperty ("value", (float) child.getProperty ("value") * 100.0f, nullptr);
+                }
+                vt.setProperty ("pctScale", 1, nullptr);
+            }
+            apvts.replaceState (vt);
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new BBD60Processor(); }
