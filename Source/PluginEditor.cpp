@@ -166,7 +166,8 @@ void BBD60Editor::resized()
                      juce::roundToInt (w * s), juce::roundToInt (h * s));
     };
 
-    panel.setBounds (0, 0, getWidth(), juce::roundToInt (gemui::kH * s));
+    // Panel must match editor height — using full kH while LEVEL is off stretches the compact art
+    panel.setBounds (0, 0, getWidth(), getHeight());
 
     const bool threed = (getThemeId() == 1);
 
@@ -263,6 +264,10 @@ void BBD60Editor::applyTheme (int id)
     levelBtn.setArtMode (art);
     levelLed.setArtMode (art);
     speedToggle.setArtMode (art);
+    noiseF.setArtMode (art);
+    mixF.setArtMode (art);
+    levelF.setArtMode (art);
+    speedF.setArtMode (art);
 
     tbI.setVisible (true);
     tbII.setVisible (true);

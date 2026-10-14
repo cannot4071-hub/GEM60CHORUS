@@ -265,6 +265,9 @@ public:
         att.sendInitialUpdate();
     }
 
+    // 3D faceplate already has track + scale marks — only draw the movable thumb
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
+
     void mouseDown (const juce::MouseEvent& e) override { att.beginGesture(); setFromY (e.position.y / k()); }
     void mouseDrag (const juce::MouseEvent& e) override { setFromY (e.position.y / k()); }
     void mouseUp   (const juce::MouseEvent&) override   { att.endGesture(); }
@@ -289,21 +292,24 @@ protected:
     {
         const float n = param.convertTo0to1 (value);
 
-        g.setColour (juce::Colour (0xff050505));
-        g.fillRoundedRectangle (27.0f, 8.0f, 6.0f, 134.0f, 3.0f);
-        g.setColour (juce::Colour (0xff3c3c3c));
-        g.drawRoundedRectangle (27.0f, 8.0f, 6.0f, 134.0f, 3.0f, 0.8f);
-
-        for (int i = 0; i <= 10; ++i)
+        if (! artMode)
         {
-            const float y = 14.0f + (float) i * 12.2f;
-            const bool major = (i % 5 == 0);
-            g.setColour (juce::Colours::white.withAlpha (major ? 0.95f : 0.6f));
-            g.drawLine (major ? 4.0f : 9.0f, y, 20.0f, y, 1.0f);
-            g.drawLine (40.0f, y, major ? 56.0f : 51.0f, y, 1.0f);
+            g.setColour (juce::Colour (0xff050505));
+            g.fillRoundedRectangle (27.0f, 8.0f, 6.0f, 134.0f, 3.0f);
+            g.setColour (juce::Colour (0xff3c3c3c));
+            g.drawRoundedRectangle (27.0f, 8.0f, 6.0f, 134.0f, 3.0f, 0.8f);
+
+            for (int i = 0; i <= 10; ++i)
+            {
+                const float y = 14.0f + (float) i * 12.2f;
+                const bool major = (i % 5 == 0);
+                g.setColour (juce::Colours::white.withAlpha (major ? 0.95f : 0.6f));
+                g.drawLine (major ? 4.0f : 9.0f, y, 20.0f, y, 1.0f);
+                g.drawLine (40.0f, y, major ? 56.0f : 51.0f, y, 1.0f);
+            }
         }
 
-        // Thumb: same size for MIX and LEVEL (36 x 16)
+        // Thumb (always) — 36 x 16
         const float ty = 14.0f + (1.0f - n) * 122.0f;
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffdcdcdc), 0.0f, ty - 8.0f,
                                                  juce::Colour (0xff767676), 0.0f, ty + 8.0f, false));
@@ -317,6 +323,7 @@ private:
     juce::RangedAudioParameter& param;
     float value = 0.0f;
     juce::ParameterAttachment att;
+    bool artMode = false;
 };
 
 // ---------------------------------------------------------------- horizontal speed bar (0.5 .. 2.0)
@@ -339,6 +346,7 @@ public:
             repaint();
         }
     }
+    void setArtMode (bool a) { if (artMode != a) { artMode = a; repaint(); } }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -372,7 +380,6 @@ public:
 protected:
     void setFromX (float x)
     {
-        // track from x=8 to x=152 (144 px travel)
         const float n = juce::jlimit (0.0f, 1.0f, (x - 8.0f) / 144.0f);
         att.setValueAsPartOfGesture (param.convertFrom0to1 (n));
     }
@@ -383,23 +390,23 @@ protected:
         const float darkMul = enabled ? 1.0f : 0.5f;
         auto col = [darkMul] (juce::Colour c) { return c.withMultipliedBrightness (darkMul); };
 
-        // horizontal track
-        g.setColour (col (juce::Colour (0xff050505)));
-        g.fillRoundedRectangle (6.0f, 11.0f, 148.0f, 6.0f, 3.0f);
-        g.setColour (col (juce::Colour (0xff3c3c3c)));
-        g.drawRoundedRectangle (6.0f, 11.0f, 148.0f, 6.0f, 3.0f, 0.8f);
-
-        // ticks at 0.5, 1.0, 1.5, 2.0
-        for (int i = 0; i <= 3; ++i)
+        if (! artMode)
         {
-            const float x = 8.0f + (float) i * (144.0f / 3.0f);
-            const bool major = (i == 0 || i == 3 || i == 1); // emphasise 0.5 / 1 / 2
-            g.setColour (col (juce::Colours::white.withAlpha (major ? 0.9f : 0.5f)));
-            g.drawLine (x, 4.0f, x, 10.0f, 1.0f);
-            g.drawLine (x, 18.0f, x, 24.0f, 1.0f);
+            g.setColour (col (juce::Colour (0xff050505)));
+            g.fillRoundedRectangle (6.0f, 11.0f, 148.0f, 6.0f, 3.0f);
+            g.setColour (col (juce::Colour (0xff3c3c3c)));
+            g.drawRoundedRectangle (6.0f, 11.0f, 148.0f, 6.0f, 3.0f, 0.8f);
+
+            for (int i = 0; i <= 3; ++i)
+            {
+                const float x = 8.0f + (float) i * (144.0f / 3.0f);
+                const bool major = (i == 0 || i == 3 || i == 1);
+                g.setColour (col (juce::Colours::white.withAlpha (major ? 0.9f : 0.5f)));
+                g.drawLine (x, 4.0f, x, 10.0f, 1.0f);
+                g.drawLine (x, 18.0f, x, 24.0f, 1.0f);
+            }
         }
 
-        // thumb
         const float tx = 8.0f + n * 144.0f;
         g.setGradientFill (juce::ColourGradient (col (juce::Colour (0xffdcdcdc)), tx - 8.0f, 0.0f,
                                                  col (juce::Colour (0xff767676)), tx + 8.0f, 0.0f, false));
@@ -413,6 +420,7 @@ private:
     juce::RangedAudioParameter& param;
     float value = 1.0f;
     bool enabled = true;
+    bool artMode = false;
     juce::ParameterAttachment att;
 };
 
