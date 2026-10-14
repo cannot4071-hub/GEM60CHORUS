@@ -48,41 +48,90 @@ target_sources(GEM60Chorus PRIVATE
     Source/PluginEditor.cpp)
 
 # 3D theme panel artwork (1x–4x) — by 1987RickJoy
+# ---- Lossless theme PNG compression (build-time) -------------------------------
+# Recompresses Assets/theme3d → ${CMAKE_BINARY_DIR}/theme3d_compressed with
+# maximum zlib effort (bit-identical pixels). Falls back to a copy if no tool.
+set(GEM60_THEME_SRC "${CMAKE_CURRENT_SOURCE_DIR}/Assets/theme3d")
+set(GEM60_THEME_OUT "${CMAKE_BINARY_DIR}/theme3d_compressed")
+file(GLOB GEM60_THEME_PNGS "${GEM60_THEME_SRC}/*.png")
+file(MAKE_DIRECTORY "${GEM60_THEME_OUT}")
+# Seed at configure-time so juce_add_binary_data can resolve sources
+file(COPY "${GEM60_THEME_SRC}/" DESTINATION "${GEM60_THEME_OUT}")
+
+find_program(GEM60_OXIPNG oxipng)
+find_program(GEM60_PYTHON python3 python)
+
+set(GEM60_COMPRESSED_PNGS "")
+foreach(src ${GEM60_THEME_PNGS})
+    get_filename_component(fname "${src}" NAME)
+    set(dst "${GEM60_THEME_OUT}/${fname}")
+    list(APPEND GEM60_COMPRESSED_PNGS "${dst}")
+endforeach()
+
+if(GEM60_OXIPNG)
+    add_custom_command(
+        OUTPUT ${GEM60_COMPRESSED_PNGS}
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${GEM60_THEME_SRC}" "${GEM60_THEME_OUT}"
+        COMMAND ${GEM60_OXIPNG} -o 4 --strip safe --dir "${GEM60_THEME_OUT}"
+        DEPENDS ${GEM60_THEME_PNGS}
+        COMMENT "Lossless-compressing 3D theme PNGs (oxipng)"
+        VERBATIM)
+elseif(GEM60_PYTHON)
+    add_custom_command(
+        OUTPUT ${GEM60_COMPRESSED_PNGS}
+        COMMAND ${GEM60_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compress_theme_pngs.py"
+                "${GEM60_THEME_SRC}" "${GEM60_THEME_OUT}"
+        DEPENDS ${GEM60_THEME_PNGS} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compress_theme_pngs.py"
+        COMMENT "Lossless-compressing 3D theme PNGs (Python zlib)"
+        VERBATIM)
+else()
+    add_custom_command(
+        OUTPUT ${GEM60_COMPRESSED_PNGS}
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${GEM60_THEME_SRC}" "${GEM60_THEME_OUT}"
+        DEPENDS ${GEM60_THEME_PNGS}
+        COMMENT "Copying theme PNGs (no compressor found)"
+        VERBATIM)
+endif()
+
+add_custom_target(GEM60ChorusCompressAssets DEPENDS ${GEM60_COMPRESSED_PNGS})
+
 juce_add_binary_data(GEM60ChorusAssets
     HEADER_NAME BinaryData.h
     SOURCES
-        Assets/theme3d/panel_1x.png
-        Assets/theme3d/panel_2x.png
-        Assets/theme3d/panel_3x.png
-        Assets/theme3d/panel_4x.png
-        Assets/theme3d/panel_compact_1x.png
-        Assets/theme3d/panel_compact_2x.png
-        Assets/theme3d/panel_compact_3x.png
-        Assets/theme3d/panel_compact_4x.png
-        Assets/theme3d/led_type_i_1x.png
-        Assets/theme3d/led_type_i_2x.png
-        Assets/theme3d/led_type_i_3x.png
-        Assets/theme3d/led_type_i_4x.png
-        Assets/theme3d/led_type_ii_1x.png
-        Assets/theme3d/led_type_ii_2x.png
-        Assets/theme3d/led_type_ii_3x.png
-        Assets/theme3d/led_type_ii_4x.png
-        Assets/theme3d/led_type_both_1x.png
-        Assets/theme3d/led_type_both_2x.png
-        Assets/theme3d/led_type_both_3x.png
-        Assets/theme3d/led_type_both_4x.png
-        Assets/theme3d/led_type_mono_1x.png
-        Assets/theme3d/led_type_mono_2x.png
-        Assets/theme3d/led_type_mono_3x.png
-        Assets/theme3d/led_type_mono_4x.png
-        Assets/theme3d/led_level_1x.png
-        Assets/theme3d/led_level_2x.png
-        Assets/theme3d/led_level_3x.png
-        Assets/theme3d/led_level_4x.png
-        Assets/theme3d/led_speed_1x.png
-        Assets/theme3d/led_speed_2x.png
-        Assets/theme3d/led_speed_3x.png
-        Assets/theme3d/led_speed_4x.png)
+        ${GEM60_THEME_OUT}/panel_1x.png
+        ${GEM60_THEME_OUT}/panel_2x.png
+        ${GEM60_THEME_OUT}/panel_3x.png
+        ${GEM60_THEME_OUT}/panel_4x.png
+        ${GEM60_THEME_OUT}/panel_compact_1x.png
+        ${GEM60_THEME_OUT}/panel_compact_2x.png
+        ${GEM60_THEME_OUT}/panel_compact_3x.png
+        ${GEM60_THEME_OUT}/panel_compact_4x.png
+        ${GEM60_THEME_OUT}/led_type_i_1x.png
+        ${GEM60_THEME_OUT}/led_type_i_2x.png
+        ${GEM60_THEME_OUT}/led_type_i_3x.png
+        ${GEM60_THEME_OUT}/led_type_i_4x.png
+        ${GEM60_THEME_OUT}/led_type_ii_1x.png
+        ${GEM60_THEME_OUT}/led_type_ii_2x.png
+        ${GEM60_THEME_OUT}/led_type_ii_3x.png
+        ${GEM60_THEME_OUT}/led_type_ii_4x.png
+        ${GEM60_THEME_OUT}/led_type_both_1x.png
+        ${GEM60_THEME_OUT}/led_type_both_2x.png
+        ${GEM60_THEME_OUT}/led_type_both_3x.png
+        ${GEM60_THEME_OUT}/led_type_both_4x.png
+        ${GEM60_THEME_OUT}/led_type_mono_1x.png
+        ${GEM60_THEME_OUT}/led_type_mono_2x.png
+        ${GEM60_THEME_OUT}/led_type_mono_3x.png
+        ${GEM60_THEME_OUT}/led_type_mono_4x.png
+        ${GEM60_THEME_OUT}/led_level_1x.png
+        ${GEM60_THEME_OUT}/led_level_2x.png
+        ${GEM60_THEME_OUT}/led_level_3x.png
+        ${GEM60_THEME_OUT}/led_level_4x.png
+        ${GEM60_THEME_OUT}/led_speed_1x.png
+        ${GEM60_THEME_OUT}/led_speed_2x.png
+        ${GEM60_THEME_OUT}/led_speed_3x.png
+        ${GEM60_THEME_OUT}/led_speed_4x.png)
+
+add_dependencies(GEM60ChorusAssets GEM60ChorusCompressAssets)
 
 target_compile_definitions(GEM60Chorus PUBLIC
     JUCE_WEB_BROWSER=0

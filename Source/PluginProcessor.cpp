@@ -13,7 +13,7 @@ APVTS::ParameterLayout BBD60Processor::createLayout()
     const auto pctAttrs = juce::AudioParameterFloatAttributes()
         .withLabel ("%")
         .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)); })
-        .withValueFromTextFunction   ([] (const juce::String& t) { return t.getFloatValue(); });
+        .withValueFromStringFunction   ([] (const juce::String& t) { return t.getFloatValue(); });
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "mix", 1 },   "Mix",
                  juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 50.0f, pctAttrs));
     p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "noise", 1 }, "Noise Level",
