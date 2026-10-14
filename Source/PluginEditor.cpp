@@ -173,33 +173,32 @@ void BBD60Editor::resized()
 
     if (threed)
     {
-        // Positions matched to 3D faceplate art (panel_1x.png = 480×560)
-        // TYPE: hit targets over the four plastic caps only (labels are in the art)
-        place (tbI,    207.0f, 205.0f, 42.0f, 30.0f);
-        place (tbII,   269.0f, 205.0f, 42.0f, 30.0f);
-        place (tbBoth, 329.0f, 205.0f, 42.0f, 30.0f);
-        place (tbMono, 389.0f, 205.0f, 42.0f, 30.0f);
+        // ---- 3D Theme: hit-targets aligned to faceplate art (480×560 base) ----
+        // TYPE caps measured from panel_1x (centers ~226 / 288 / 347 / 407, y≈205–230)
+        place (tbI,    206.0f, 200.0f, 40.0f, 32.0f);
+        place (tbII,   268.0f, 200.0f, 40.0f, 32.0f);
+        place (tbBoth, 327.0f, 200.0f, 40.0f, 32.0f);
+        place (tbMono, 387.0f, 200.0f, 40.0f, 32.0f);
 
-        place (speedF,      248.0f, 248.0f, 155.0f, 28.0f);
-        place (speedToggle, 412.0f, 250.0f, 22.0f, 22.0f);
+        // SPEED track + enable LED (LED glow center ≈ 424, 262)
+        place (speedF,      248.0f, 246.0f, 155.0f, 28.0f);
+        place (speedToggle, 413.0f, 251.0f, 22.0f, 22.0f);
 
-        place (power,   400.0f, 55.0f, 50.0f, 70.0f);
-        place (menuBtn,  78.0f, 206.0f, 50.0f, 50.0f);
-        place (levelBtn, 75.0f, 258.0f, 56.0f, 28.0f);
-        place (levelLed, 58.0f, 264.0f, 14.0f, 14.0f);
+        // Power keyhole, MENU pad, LEVEL pad + LED (LED ≈ 70, 271)
+        place (power,   405.0f, 52.0f, 48.0f, 72.0f);
+        place (menuBtn,  78.0f, 208.0f, 50.0f, 48.0f);
+        place (levelBtn, 72.0f, 256.0f, 56.0f, 28.0f);
+        place (levelLed, 63.0f, 264.0f, 14.0f, 14.0f);
 
-        // Fader tracks aligned to printed scales on the art
+        // Faders on printed scales
         place (noiseF,  80.0f, 378.0f, 60.0f, 145.0f);
         place (mixF,   240.0f, 378.0f, 60.0f, 145.0f);
         place (levelF, 345.0f, 378.0f, 60.0f, 145.0f);
     }
     else
     {
-        // Legacy vector layout
-        place (noiseF, 80.0f, 372.0f, 60.0f, 150.0f);
-        place (mixF,  239.0f, 372.0f, 60.0f, 150.0f);
-        place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
-
+        // ---- Legacy Theme: vector JUNO-style interface (labels/LEDs/chrome drawn) ----
+        // TYPE: full TypeButton (label + LED + cap), matches drawn panel chrome
         const float bw = 52.0f, bh = bw * 60.0f / 64.0f;
         place (tbI,    202.0f, 188.0f, bw, bh);
         place (tbII,   262.0f, 188.0f, bw, bh);
@@ -209,10 +208,14 @@ void BBD60Editor::resized()
         place (speedF,      246.0f, 250.0f, 160.0f, 28.0f);
         place (speedToggle, 414.0f, 253.0f, 22.0f, 22.0f);
 
-        place (power,  404.0f, 66.0f, 36.0f, 56.0f);
-        place (menuBtn, 87.0f, 208.0f, 46.0f, 46.0f);
+        place (power,   404.0f, 66.0f, 36.0f, 56.0f);
+        place (menuBtn,  87.0f, 208.0f, 46.0f, 46.0f);
         place (levelBtn, 87.0f, 260.0f, 46.0f, 24.0f);
         place (levelLed, 62.0f, 265.0f, 14.0f, 14.0f);
+
+        place (noiseF,  80.0f, 372.0f, 60.0f, 150.0f);
+        place (mixF,   239.0f, 372.0f, 60.0f, 150.0f);
+        place (levelF, 342.0f, 372.0f, 60.0f, 150.0f);
     }
 }
 
