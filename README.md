@@ -1,6 +1,6 @@
 # GEM 60 CHORUS
 
-An original, from-scratch emulation of the classic 1980s Roland Juno-6/60/106 style
+An original, MIT licensed, from-scratch emulation of the classic 1980s Roland Juno-6/60/106 style
 BBD chorus, built with JUCE. Written from published circuit documentation only.
 Not affiliated with Roland.
 
